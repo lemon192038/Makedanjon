@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>魔王のダンジョン工房</title>
+<meta name="claude:search" content="魔王となって地下迷宮を作る、2D見下ろし形のダンジョン経営・タワーディフェンスゲーム。通路を掘り、罠・施設・魔物を配置し、攻めてくる勇者たちを魔王自身も操作して迎え撃つ。深紅と骨色の手描き風キャラクター。dungeon keeper, tower defense, demon lord game.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#a3182c">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;800&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+  <header id="hud">
+    <b id="day"></b>
+    <span class="stat"><canvas data-i="sell"></canvas><span id="gold"></span></span>
+    <span class="stat" title="魔物枠"><canvas data-i="summon"></canvas><span id="cap"></span></span>
+    <span class="core"><span>魔王核</span><i class="bar"><i id="coreBar"></i></i><span id="coreTxt"></span></span>
+    <span class="btns">
+      <button id="undo">戻す</button><button id="speed">×1</button><button id="pause">停止</button><button id="menu">メニュー</button>
+    </span>
+  </header>
+  <main id="stage"><canvas id="cv" aria-label="ダンジョンの地図"></canvas>
+    <p id="guide" hidden></p><p id="toast" role="status"></p><div id="banner"></div>
+    <div id="zoom"><button id="zin" aria-label="拡大">＋</button><button id="zout" aria-label="縮小">－</button><button id="zfit">全体</button></div>
+  </main>
+  <aside id="panel"></aside>
+</div>
+<div id="modal" hidden></div>
+<script src="js/data.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/art.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
