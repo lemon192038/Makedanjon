@@ -1,7 +1,7 @@
 // ゲームバランスの数値はすべてここに集約する。
 const DATA = {
   W: 96, H: 72, THRONE: [48, 14], DAY: 100, // DAY: 1日の秒数
-  FILL: 5, IMP: 60,
+  DIG: 3, FILL: 5, IMP: 60, // 掘る・埋める(1マスごと)、インプの値段
   DIFF: {
     // 本編は normal(自由世界)だけ。easy はチュートリアル用。hard は旧記録の読込用
     easy: { name: 'チュートリアル', hp: .75, atk: .8, gold: 420 },
@@ -66,7 +66,7 @@ const DATA = {
     eye:    { name: '魔眼', mana: 20, cd: 2, aim: 1, r: 7, desc: '霧の向こうを見通す' },
     heal:   { name: '闇の癒し', mana: 25, cd: 5, aim: 1, r: 2.6, desc: '範囲内の味方を45%回復' },
   },
-  KING: { hp: 240, atk: 20, def: 3, rate: .75, range: 1.7, spd: 3, mana: 100, regen: .5 },
+  KING: { hp: 240, atk: 20, def: 3, rate: .75, range: 1.9, arc: .4, spd: 3.2, mana: 100, regen: .5 },
   // 天然ダンジョン。mouth は地上への裂け目を持つもの
   LAIR: [
     { k: 'slime', name: '粘液の洞', x: 31, y: 17, r: 4, n: 4, lv: 1, loot: 90 },
@@ -81,17 +81,17 @@ const DATA = {
   // チュートリアルの手順。gold/mana は足りなければ補う下限、tab/tool/hit は画面で光らせる場所
   TUT: [
     { id: 'move', text: 'まずは歩いてみよう。{move}で魔王を動かす' },
-    { id: 'dig', text: '「工事」の「掘る」で、左の金色の鉱脈まで岩をなぞろう。インプが掘ってくれる', tab: 'work', tool: 'dig' },
+    { id: 'dig', text: '「工事」の「掘る」で、左の金色の鉱脈まで岩をなぞろう。1マス3Gでインプが掘る', tab: 'work', tool: 'dig', gold: 30 },
     { id: 'trap', text: '「罠」のトゲ床を選び、入口から玉座への道に置こう', tab: 'trap', tool: 'spike', gold: 60 },
     { id: 'hire', text: '「魔物」のゴブリンを雇い、道に立たせよう', tab: 'mon', tool: 'goblin', gold: 90 },
-    { id: 'guest', text: '村人が迷い込んだ。魔王は近づくだけで自動で攻撃する。追い返すか倒そう' },
+    { id: 'guest', text: '村人が迷い込んだ。近づいて相手の方を向き、{atk}で攻撃しよう', hit: '#atk' },
     { id: 'fire', text: '戦士が来た。「獄炎」を選び、敵のいる場所をタップしよう', hit: '[data-spell=fire]', mana: 40 },
     { id: 'power', text: '魔王が成長した。上の「力を得る」から能力を選ぼう', hit: '#power' },
     { id: 'chest', text: '「施設」の宝箱を床に置こう。豪華なほど冒険者を呼び寄せる餌になる', tab: 'room', tool: 'chest', gold: 90 },
     { id: 'party', text: '宝の噂で冒険者が来た。弱ると逃げたり転移したりする。迎え撃とう' },
     { id: 'gate', text: '入口の門をタップして、幅を狭めるか閉鎖してみよう。来る人数を抑えられる', hit: '[data-act=gate]' },
-    { id: 'lair', text: '左の「？」は天然ダンジョンの気配。そこまで掘り進めて道をつなごう', tab: 'work', tool: 'dig' },
-    { id: 'tame', text: '洞窟のスライムに近づいて弱らせ、印が出たらタップして「隷属」させよう', hit: '[data-act=tame]', mana: 70 },
+    { id: 'lair', text: '左の「？」は天然ダンジョンの気配。そこまで掘り進めて道をつなごう', tab: 'work', tool: 'dig', gold: 30 },
+    { id: 'tame', text: '洞窟のスライムを{atk}で弱らせ、印が出たらタップして「隷属」させよう', hit: '[data-act=tame]', mana: 70 },
     { id: 'policy', text: '最後に「情勢」で方針を「捕獲」か「追い払う」に変えてみよう。殺しすぎると危険度が上がる', tab: 'info', hit: '[data-k=capture]' },
   ],
   POLICY: {

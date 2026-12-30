@@ -6,7 +6,7 @@
   // sel: { t: 'obj'|'mon'|'ent'|'king', id }
   let S = null, tool = 'look', tab = 'work', sel = null, moving = null, aim = null, speed = 1, paused = false;
   let hover = null, parts = [], texts = [], rings = [], shake = 0, now = 0, saved = null, ready = false;
-  let touchUI = matchMedia('(any-pointer: coarse)').matches; const stick = { x: 0, y: 0, on: false, axis: 0 };
+  let touchUI = matchMedia('(any-pointer: coarse)').matches; const stick = { x: 0, y: 0, on: false }; let chase = false, atkOn = false; // chase: カメラが魔王を追っているか
   const cam = { x: 0, y: 0, z: 34 }; let vw = 1, vh = 1, dpr = 1;
 
   // ---------- 保存 ----------
@@ -28,14 +28,16 @@
   const act = e => { if (e) { toast(e); Sound.play('err'); return false; } draw(); return true; };
 
   // ---------- パネル ----------
-  const WORK = [['look', '魔王を動かす・調べる', '', '床をクリックで魔王が移動。魔物・設備・門をタップで詳細。'], ['dig', '掘る', '無料', 'なぞった場所をインプが掘る。もう一度なぞると取り消し。'], ['fill', '埋める', D.FILL + 'G', '通路を岩に戻す。道をふさぐと敵は壁を掘り始める。'], ['imp', 'インプを雇う', '', '掘る手を増やす。12体まで。']];
+  const WORK = [['look', '魔王を動かす・調べる', '', '床をクリックで魔王が移動。魔物・設備・門をタップで詳細。'], ['dig', '掘る', D.DIG + 'G', '1マスごとの費用。なぞった場所をインプが掘る。もう一度なぞると取り消し。'], ['fill', '埋める', D.FILL + 'G', '通路を岩に戻す。道をふさぐと敵は壁を掘り始める。'], ['imp', 'インプを雇う', '', '掘る手を増やす。12体まで。']];
   const TABS = { work: '工事', trap: '罠', room: '施設', mon: '魔物', info: '情勢' };
   const lookText = () => touchUI ? '左下のスティックで魔王が移動。魔物・設備・門をタップで詳細。' : WORK[0][3];
-  let html = '', touching = false;
+  let html = '', touching = false, shut = false; // shut: 建設パネルを閉じているか
+  function fold(v) { shut = v; draw(true); }
   function draw(force) {
     if (!S) return; hud(); guide(); if (touching && !force) return;
     const u = sel?.t === 'mon' ? S.units.find(q => q.id === sel.id) : null; if (sel?.t === 'mon' && !u || sel?.t === 'obj' && !S.objs[sel.id]) { sel = moving = null; }
-    const h = `<div class="tabs" role="tablist">${Object.entries(TABS).map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k && !sel}">${n}</button>`).join('')}</div>` + (sel ? info(u) : tab === 'info' ? situation() : cards());
+    $('app').classList.toggle('shut', shut && !sel); $('popen').hidden = !shut || !!sel; $('tooloff').hidden = !shut || !!sel || tool === 'look';
+    const h = `<div class="tabs" role="tablist">${Object.entries(TABS).map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k && !sel}">${n}</button>`).join('')}<button data-act="shut" aria-label="パネルを閉じる">×</button></div>` + (sel ? info(u) : tab === 'info' ? situation() : cards());
     if (h !== html || !panel.firstChild) {
       const o = panel.querySelector('.cards'), sc = o && [o.scrollTop, o.scrollLeft, o.dataset.t]; html = h; panel.innerHTML = h; icons(panel);
       const n = panel.querySelector('.cards'); if (n && sc && sc[2] === n.dataset.t) { n.scrollTop = sc[0]; n.scrollLeft = sc[1]; }
@@ -48,8 +50,9 @@
     text('speed', '×' + speed); text('pause', paused ? '再開' : '停止'); $('power').hidden = !S.pend; text('power', `力を得る ${S.pend}`);
   }
   const lvText = k => D.MON[k] ? `Lv${D.MON[k].lv}/巣` : `Lv${D.OBJ[k].lv}`;
+  const digSum = () => { let n = 0, c = 0; for (const i in S.jobs) if (S.jobs[i] === 'dig') { n++; c += Sim.digCost(S, +i); } return n ? `【指示中 ${n}マス ${c}G】` : ''; };
   function cards() {
-    const list = tab === 'work' ? WORK.map(([k, n, c, d]) => ({ k, n, d: k === 'look' ? lookText() : d, c: k === 'imp' ? Sim.price(S, k) + 'G' : c, poor: k === 'imp' && S.gold < Sim.price(S, k) }))
+    const list = tab === 'work' ? WORK.map(([k, n, c, d]) => ({ k, n, d: k === 'look' ? lookText() : d + (k === 'dig' ? digSum() : ''), c: k === 'imp' ? Sim.price(S, k) + 'G' : c, poor: k === 'imp' && S.gold < Sim.price(S, k) }))
       : Object.entries(tab === 'mon' ? D.MON : D.OBJ).filter(([, d]) => tab === 'mon' ? !d.hide : d.tab === tab).map(([k, d]) => ({ k, n: d.name + (d.cap > 1 ? ` (枠${d.cap})` : ''), c: Sim.price(S, k) + 'G', d: d.desc, lock: !Sim.unlocked(S, k), poor: S.gold < Sim.price(S, k) }));
     const all = tab === 'mon' ? `<button class="card" data-act="rally">${ic('banner')}<b>${S.units.some(u => u.follow) ? '全軍を持ち場へ戻す' : '全軍を魔王に随伴'}</b><em></em><small>魔王について行き、天然ダンジョンの攻略や出撃に使う。</small></button>` : '';
     return `<div class="cards" data-t="${tab}">${all}` + list.map(q => `<button class="card${tool === q.k ? ' on' : ''}${q.poor ? ' poor' : ''}" data-tool="${q.k}" ${q.lock ? 'disabled' : ''}>${ic(q.k)}<b>${q.n}</b><em>${q.lock ? lvText(q.k) : q.c}</em><small>${q.d}</small></button>`).join('') + '</div>';
@@ -87,18 +90,20 @@
   }
   function live() {
     const e = $('ihp'); if (e && sel) { const q = sel.t === 'king' ? S.king : sel.t === 'mon' ? S.units.find(u => u.id === sel.id) : sel.t === 'ent' ? { hp: S.ents[sel.id].hp, max: Sim.gateMax(S.ents[sel.id]) } : { hp: S.objs[sel.id]?.hp, max: D.OBJ.door.hp * Sim.objPower(S.objs[sel.id] || { lv: 1 }) }; if (q) text('ihp', q.dead ? `復活まで${Math.ceil(q.dead)}秒` : q.down ? `蘇生まで${Math.ceil(q.down)}秒(${Sim.reviveCost(q)}G)` : `${sel.t === 'ent' || sel.t === 'obj' ? '耐久' : '体力'} ${Math.ceil(q.hp)}/${Math.round(q.max)}`); }
+    $('atk').className = S.king.dead ? 'off' : atkOn ? 'on' : '';
     for (const b of $('spells').children) { const k = b.dataset.spell, d = D.SPELL[k]; b.lastElementChild.style.height = (S.cds[k] || 0) / d.cd * 100 + '%'; b.style.opacity = S.mana < d.mana || (S.king.dead && k !== 'eye') ? .5 : 1; b.classList.toggle('on', aim === k); }
   }
   // 次に押す場所を光らせる
   function mark(s) {
-    const on = s && ((s.tool && panel.querySelector(`[data-tool=${s.tool}]`)) || (s.hit && document.querySelector(s.hit)) || (s.tab && panel.querySelector(`[data-tab=${s.tab}]`)));
+    const on = s && ((s.tool && !shut && panel.querySelector(`[data-tool=${s.tool}]`)) || (s.hit && document.querySelector(s.hit)) || (s.tab && (shut ? $('popen') : panel.querySelector(`[data-tab=${s.tab}]`))));
     for (const e of document.querySelectorAll('.mark')) if (e !== on) e.classList.remove('mark'); on?.classList.add('mark');
   }
   // 手引き。実際の状態を見て次の一手を示す。
   function guide() {
-    if (S.tut) { const s = D.TUT[S.tut.n]; text('guide', moving ? '新しい持ち場の床をタップ' : s ? `${S.tut.n + 1}/${D.TUT.length}　${s.text.replace('{move}', touchUI ? '左下のスティック' : '床のクリックか矢印キー')}` : 'チュートリアル完了'); $('guide').hidden = false; return mark(s); }
+    if (S.tut) { const s = D.TUT[S.tut.n]; text('guide', moving ? '新しい持ち場の床をタップ' : s ? `${S.tut.n + 1}/${D.TUT.length}　${s.text.replace('{move}', touchUI ? '左下のスティック' : '床のクリックか矢印キー').replace('{atk}', touchUI ? '右下の「攻撃」ボタン' : '「攻撃」ボタンかJキー')}` : 'チュートリアル完了'); $('guide').hidden = false; return mark(s); }
     let t = ''; const has = k => Object.values(S.objs).some(o => o.k === k && o.paid);
     if (moving) t = '新しい持ち場の床をタップ'; else if (aim) t = `${D.SPELL[aim].name}: 狙う場所をタップ`;
+    else if (tool === 'dig' && digSum()) t = '掘る' + digSum();
     else if (tutDone) t = ''; // 学び終えた人には出さない
     else if (S.day < 6 && !S.stats.dug && !Object.keys(S.jobs).length) t = '「工事」の「掘る」を選び、金色の鉱脈まで岩をなぞろう。インプが掘ってくれる';
     else if (S.day < 6 && S.stats.dug && !Object.values(S.objs).some(o => o.paid && D.OBJ[o.k].tab === 'trap')) t = '玉座までの道に「罠」を置いて、最初の来客に備えよう';
@@ -112,11 +117,11 @@
   panel.addEventListener('pointerdown', () => touching = true); for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => setTimeout(() => touching = false, 60));
   panel.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || !S) return; const d = b.dataset, i = sel?.id, en = S.ents[i]; touching = false;
-    if (d.tab) { tab = d.tab; sel = moving = null; if (tab === 'info' || (tab === 'work' ? !['look', 'dig', 'fill'].includes(tool) : (D.MON[tool] ? 'mon' : D.OBJ[tool]?.tab) !== tab)) tool = 'look'; return draw(true); }
+    if (d.tab) { tab = d.tab; shut = false; sel = moving = null; if (tab === 'info' || (tab === 'work' ? !['look', 'dig', 'fill'].includes(tool) : (D.MON[tool] ? 'mon' : D.OBJ[tool]?.tab) !== tab)) tool = 'look'; return draw(true); }
     if (d.tool) return pickTool(d.tool);
     const u = sel?.t === 'mon' && S.units.find(q => q.id === i);
     switch (d.act) {
-      case 'close': sel = moving = null; draw(); break; case 'move': moving = moving ? null : i; draw(); break;
+      case 'shut': sel = moving = null; fold(true); break; case 'close': sel = moving = null; draw(); break; case 'move': moving = moving ? null : i; draw(); break;
       case 'follow': u.follow = u.follow ? 0 : 1; draw(); break; case 'rally': { const on = !S.units.some(q => q.follow); Sim.rally(S, on); toast(on ? '全軍が魔王に従う' : '全軍が持ち場へ戻る'); draw(); break; }
       case 'up': act(Sim.upgrade(S, i)); break; case 'sell': act(u ? Sim.sellMon(S, i) : Sim.sellObj(S, i)); break;
       case 'tame': act(Sim.tame(S, i)); break; case 'doom': act(Sim.doom(S, i)); break; case 'ransom': act(Sim.ransom(S, +d.n)); break; case 'corrupt': act(Sim.corrupt(S, +d.n)); break;
@@ -146,7 +151,7 @@
         if (a === 'new') { if (saved && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = '記録を消して始める'; return; } freeWorld(); }
       }, 'title');
   }
-  function enter(s) { close(); mark(null); dropStick(); S = s; sel = moving = aim = null; tool = 'look'; tab = 'work'; paused = false; speed = 1; chunks.clear(); S.dirty.length = 0; parts = []; texts = []; rings = []; html = ''; $('app').style.visibility = ''; cv.style.cssText = ''; draw(true); resize(); cam.z = vw < 600 ? 30 : 38; look(D.THRONE[0], 9); miniStale = true; if (S.over) over(); }
+  function enter(s) { close(); mark(null); dropStick(); atkId = null; swing(false); S = s; sel = moving = aim = null; tool = 'look'; tab = 'work'; paused = false; speed = 1; chunks.clear(); S.dirty.length = 0; parts = []; texts = []; rings = []; html = ''; $('app').style.visibility = ''; cv.style.cssText = ''; draw(true); resize(); cam.z = vw < 600 ? 30 : 38; look(D.THRONE[0], 9); miniStale = true; if (S.over) over(); }
   function freeWorld() { wipe(); enter(Sim.create('normal')); persist(); }
   function tutorialEnd(skip) {
     tutDone = true; set(DONE, '1'); tutSave = null; del(TUTK); mark(null); if (!skip) Sound.play('win'); const old = saved && JSON.parse(saved);
@@ -154,7 +159,7 @@
       a => { S = null; if (a === 'cont') { enter(Sim.load(saved)); persist(); } else if (a === 'new') freeWorld(); else title(); });
   }
   function help(back) {
-    open(`<div class="sheet"><h2>遊び方</h2><ul><li><b>時間は流れ続ける。</b>「停止」中も建築と指示はできる。</li><li><b>掘る</b>: なぞった岩をインプが掘る。鉱脈は金、青い結晶は魔素、赤い宝石は大金になる。</li><li><b>来訪者</b>: 殺すほど危険度が上がり、討伐隊、王国軍、英雄が来る。豪華な宝箱と名声は冒険者を呼ぶ。金を貯めこむと盗賊が、平穏なら商人が来る。</li><li><b>魔素</b>: 侵入者が迷宮にいるだけで湧く。すぐ倒さず歩かせるのも手だ。</li><li><b>入口</b>: 門をタップして幅を変えるか閉鎖する。</li><li><b>逃走</b>: 弱った敵は入口へ逃げるか転移する。呪縛陣と封魔柱で防げる。</li><li><b>天然ダンジョン</b>: 魔物を弱らせて隷属させるか、生かしたまま冒険者とぶつけるか。主を従えれば巣が手に入る。</li><li><b>敗北</b>: 玉座の魔王核が壊れると終わり。覇業は4つあり、どの道を目指してもいい。</li><li><b>移動</b>: 左下のスティックで魔王が動き、近くの敵を自動で攻撃する。マウスなら床をクリック。</li><li><b>地図</b>: 1本指のドラッグ、2本指、または右上の全体図で動かす。キーボードは矢印/WASDで魔王、1〜5で魔法、スペースで停止。</li></ul><div class="row"><button class="primary" data-a="ok">わかった</button></div></div>`, () => { close(); back?.(); });
+    open(`<div class="sheet"><h2>遊び方</h2><ul><li><b>時間は流れ続ける。</b>「停止」中も建築と指示はできる。</li><li><b>掘る</b>: なぞった岩をインプが掘る。1マス${D.DIG}G。鉱脈は金、青い結晶は魔素、赤い宝石は大金になる。</li><li><b>来訪者</b>: 殺すほど危険度が上がり、討伐隊、王国軍、英雄が来る。豪華な宝箱と名声は冒険者を呼ぶ。金を貯めこむと盗賊が、平穏なら商人が来る。</li><li><b>魔素</b>: 侵入者が迷宮にいるだけで湧く。すぐ倒さず歩かせるのも手だ。</li><li><b>入口</b>: 門をタップして幅を変えるか閉鎖する。</li><li><b>逃走</b>: 弱った敵は入口へ逃げるか転移する。呪縛陣と封魔柱で防げる。</li><li><b>天然ダンジョン</b>: 魔物を弱らせて隷属させるか、生かしたまま冒険者とぶつけるか。主を従えれば巣が手に入る。</li><li><b>敗北</b>: 玉座の魔王核が壊れると終わり。覇業は4つあり、どの道を目指してもいい。</li><li><b>移動</b>: 左下のスティックで魔王が動く。マウスなら床をクリック。</li><li><b>攻撃</b>: 右下の「攻撃」ボタンで、向いている方向をなぎ払う。押し続けると連続で攻撃する。キーボードはJキー(マウスの方を向く)。</li><li><b>建設パネル</b>: 右上の×で閉じ、「建設」ボタンで開く。</li><li><b>地図</b>: 1本指のドラッグ、2本指、または右上の全体図で動かす。キーボードは矢印/WASDで魔王、1〜5で魔法、スペースで停止。</li></ul><div class="row"><button class="primary" data-a="ok">わかった</button></div></div>`, () => { close(); back?.(); });
   }
   function menu() {
     if (!S) return; persist();
@@ -180,7 +185,7 @@
   const minZ = () => Math.max(9, Math.min(vw / W, vh / H)), clampZ = z => Math.max(minZ(), Math.min(90, z));
   function clampCam() { cam.z = clampZ(cam.z); const w = W * cam.z, h = H * cam.z, m = 80; cam.x = w <= vw ? (vw - w) / 2 : Math.min(m, Math.max(vw - w - m, cam.x)); cam.y = h <= vh ? (vh - h) / 2 : Math.min(m, Math.max(vh - h - m, cam.y)); }
   function zoom(f, px = vw / 2, py = vh / 2) { const z = clampZ(cam.z * f); cam.x = px - (px - cam.x) * z / cam.z; cam.y = py - (py - cam.y) * z / cam.z; cam.z = z; clampCam(); }
-  function look(x, y) { cam.x = vw / 2 - (x + .5) * cam.z; cam.y = vh / 2 - (y + .5) * cam.z; clampCam(); }
+  function look(x, y) { chase = false; cam.x = vw / 2 - (x + .5) * cam.z; cam.y = vh / 2 - (y + .5) * cam.z; clampCam(); }
   function resize() {
     const r = cv.getBoundingClientRect(); if (!r.width) return; const mx = (vw / 2 - cam.x) / cam.z, my = (vh / 2 - cam.y) / cam.z;
     vw = r.width; vh = r.height; dpr = Math.min(2, devicePixelRatio || 1); cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr); cam.x = vw / 2 - mx * cam.z; cam.y = vh / 2 - my * cam.z; clampCam();
@@ -190,6 +195,8 @@
   $('menu').onclick = menu; $('power').onclick = levelUp; $('speed').onclick = () => { speed = { 1: 2, 2: 4, 4: 1 }[speed]; hud(); }; $('pause').onclick = () => { paused = !paused; hud(); };
   const miniGo = e => { const r = mini.getBoundingClientRect(); look((e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H); };
   mini.addEventListener('pointerdown', e => { if (!S) return; e.preventDefault(); try { mini.setPointerCapture(e.pointerId); } catch {} miniGo(e); }); mini.addEventListener('pointermove', e => { if (S && e.buttons) miniGo(e); });
+
+  $('popen').onclick = () => fold(false); $('tooloff').onclick = () => { tool = 'look'; draw(true); };
 
   // ---------- 入力 ----------
   const ptr = new Map(); let g1 = null, pinch = null;
@@ -202,9 +209,9 @@
   cv.addEventListener('pointerdown', e => { if (!S) return; e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch {} const p = world(e); ptr.set(e.pointerId, p); if (ptr.size === 1) g1 = { p, moved: false, cx: cam.x, cy: cam.y, seen: new Set(), pan: e.button > 0 || moving || aim || !['dig', 'fill'].includes(tool) }; else { g1 = null; pinch = null; } });
   cv.addEventListener('pointermove', e => {
     if (!S) return; const p = world(e); if (e.pointerType !== 'touch') hover = p; if (!ptr.has(e.pointerId)) return; ptr.set(e.pointerId, p);
-    if (ptr.size >= 2) { const [a, b] = [...ptr.values()], d = Math.hypot(a.px - b.px, a.py - b.py), mx = (a.px + b.px) / 2, my = (a.py + b.py) / 2; if (pinch) { cam.x += mx - pinch.mx; cam.y += my - pinch.my; zoom(d / Math.max(1, pinch.d), mx, my); } pinch = { d, mx, my }; return; }
+    if (ptr.size >= 2) { const [a, b] = [...ptr.values()], d = Math.hypot(a.px - b.px, a.py - b.py), mx = (a.px + b.px) / 2, my = (a.py + b.py) / 2; if (pinch) { chase = false; cam.x += mx - pinch.mx; cam.y += my - pinch.my; zoom(d / Math.max(1, pinch.d), mx, my); } pinch = { d, mx, my }; return; }
     if (!g1) return; if (!g1.moved && Math.hypot(p.px - g1.p.px, p.py - g1.p.py) > 8) { g1.moved = true; if (!g1.pan) paint(g1.p, true); g1.last = g1.p; } if (!g1.moved) return;
-    if (g1.pan) { cam.x = g1.cx + p.px - g1.p.px; cam.y = g1.cy + p.py - g1.p.py; clampCam(); }
+    if (g1.pan) { chase = false; cam.x = g1.cx + p.px - g1.p.px; cam.y = g1.cy + p.py - g1.p.py; clampCam(); }
     else { const n = Math.ceil(Math.hypot(p.x - g1.last.x, p.y - g1.last.y) * 2) || 1; for (let i = 1; i <= n; i++) paint({ x: g1.last.x + (p.x - g1.last.x) * i / n, y: g1.last.y + (p.y - g1.last.y) * i / n }); g1.last = p; }
   });
   const up = e => { if (!ptr.delete(e.pointerId)) return; pinch = null; const q = g1; if (ptr.size) return; if (q && e.type === 'pointerup' && !q.moved) { if (q.pan) tap(q.p, e.pointerType === 'touch'); else paint(q.p, true); } g1 = null; if (q && !q.pan) guide(); };
@@ -228,10 +235,11 @@
   const held = new Set(), DIR = { ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
   addEventListener('keydown', e => {
     if (!S || !modal.hidden || e.ctrlKey || e.metaKey || e.altKey) return; if (DIR[e.code]) { e.preventDefault(); held.add(e.code); }
+    if (e.code === 'KeyJ' && !e.repeat) swing(true);
     if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) { paused = !paused; hud(); } }
     if (/^Digit[1-5]$/.test(e.code)) spell(Object.keys(D.SPELL)[e.code[5] - 1]); if (e.code === 'Escape') { aim = sel = moving = null; tool = 'look'; draw(); }
   });
-  addEventListener('keyup', e => held.delete(e.code)); addEventListener('blur', () => held.clear());
+  addEventListener('keyup', e => { held.delete(e.code); if (e.code === 'KeyJ') swing(false); }); addEventListener('blur', () => { held.clear(); swing(false); });
   // 移動スティック(タッチ端末)。左手で動かしながら右手で魔法や選択ができるよう、地図とは別に指を追う
   const pad = $('stick'), knob = pad.firstElementChild; let padId = null;
   function setStick(e) {
@@ -245,15 +253,16 @@
   addEventListener('blur', dropStick);
   const showStick = () => { pad.hidden = !touchUI; }; showStick();
   addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && !touchUI) { touchUI = true; showStick(); draw(); } }, true);
-  function steerStick() {
-    const k = S.king; if (k.dead) return; const c = k.to ?? Sim.cell(k); if (Math.hypot(k.x - c % W, k.y - (c / W | 0)) >= .25) return;
-    const ax = Math.abs(stick.x), ay = Math.abs(stick.y), way = [[Math.sign(stick.x), 0], [0, Math.sign(stick.y)]]; let a = ax >= ay ? 0 : 1;
-    const slant = Math.min(ax, ay) > Math.max(ax, ay) * .5; if (slant) a = 1 - stick.axis; // 斜めは縦横を交互に踏んで進む
-    const go = q => { const [dx, dy] = way[q], n = c + dx + dy * W; if ((dx || dy) && S.tiles[n] === 1 && Sim.order(S, n)) { stick.axis = q; return true; } return false; };
-    if (!go(a) && Math.min(ax, ay) > Math.max(ax, ay) * .3) go(1 - a); // 壁に当たったら、倒している側の角へ滑り込む
+  function follow(dt) { const k = S.king; if (!chase || k.dead) return; const q = 1 - Math.exp(-7 * dt), p = lerp(k); cam.x += (vw / 2 - (p.x + .5) * cam.z - cam.x) * q; cam.y += (vh / 2 - (p.y + .5) * cam.z - cam.y) * q; clampCam(); }
+  function steer() { // スティックは倒した角度のまま、キーは同時押しで斜めにも進む
+    let x = 0, y = 0; if (stick.on) { const d = Math.hypot(stick.x, stick.y), f = Math.min(1, (d - .1) / .7); x = stick.x / d * f; y = stick.y / d * f; } else if (held.size) { for (const c of held) { x += DIR[c][0]; y += DIR[c][1]; } x = Math.sign(x); y = Math.sign(y); const d = Math.hypot(x, y) || 1; x /= d; y /= d; }
+    if (x || y) chase = true; Sim.drive(S, x, y);
   }
-  function follow(dt) { const k = S.king; if (!stick.on || k.dead) return; const q = 1 - Math.exp(-6 * dt); cam.x += (vw / 2 - (k.x + .5) * cam.z - cam.x) * q; cam.y += (vh / 2 - (k.y + .5) * cam.z - cam.y) * q; clampCam(); }
-  function steer() { if (stick.on) return steerStick(); const k = S.king; if (!held.size || k.dead) return; const [dx, dy] = DIR[[...held].at(-1)], c = k.to ?? Sim.cell(k), n = c + dx + dy * W; if (Math.hypot(k.x - c % W, k.y - (c / W | 0)) < .25 && S.tiles[n] === 1) Sim.order(S, n); const m = vw * .2, sx = cam.x + k.x * cam.z, sy = cam.y + k.y * cam.z; if (sx < m || sx > vw - m || sy < vh * .2 || sy > vh * .8) look(k.x, k.y); }
+  // 通常攻撃。押している間は続けて攻撃する
+  function swing(on) { if (on && (!S || !modal.hidden)) return; if (on && paused) toast('停止中。「再開」で戦える'); atkOn = on; $('atk').className = on ? 'on' : ''; if (!S) return; const aimAt = on && !touchUI && hover && aim == null; Sim.attack(S, on, aimAt ? hover.x - S.king.x : 0, aimAt ? hover.y - S.king.y : 0); }
+  const atk = $('atk'); let atkId = null;
+  atk.addEventListener('pointerdown', e => { e.preventDefault(); if (atkId != null) return; atkId = e.pointerId; try { atk.setPointerCapture(atkId); } catch {} swing(true); });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) atk.addEventListener(t, e => { if (e.pointerId === atkId) { atkId = null; swing(false); } });
   document.addEventListener('visibilitychange', () => { if (document.hidden && S) { persist(); paused = true; hud(); } });
 
   // ---------- 演出 ----------
@@ -267,11 +276,11 @@
       case 'dmg': pop(e.x, e.y, e.n, e.foe ? '#fff' : '#ff8a70'); break;
       case 'kill': spark(e.x, e.y, e.boss ? 40 : 12, '#ffd24a', e.boss ? 4 : 2); if (e.g) pop(e.x, e.y - .3, `+${e.g}G`, '#ffd24a', 1); snd('kill', e); if (e.boss) { banner(D.HERO[e.k].name + ' 討伐'); shake = .4; } break;
       case 'jail': spark(e.x, e.y, 10, '#aab3b8'); pop(e.x, e.y - .3, '捕獲', '#cfe9ee', 1); snd('place', e); break;
-      case 'slash': spark(e.x, e.y - .1, 3, '#fff'); snd('slash', e); break; case 'claw': rings.push({ ...e, claw: 1, t: now, life: .22 }); snd('claw', e); break;
+      case 'slash': spark(e.x, e.y - .1, 3, '#fff'); snd('slash', e); break; case 'swing': rings.push({ ...e, swing: 1, t: now, life: .2 }); snd('claw', e); break;
       case 'trap': if (e.r) ring(e.x, e.y, e.r, '#ff7a3d', .4, 1); spark(e.x, e.y, 6, e.k === 'spike' ? '#e8edf0' : '#ff9a3d'); snd(e.r ? 'boom' : 'trap', e); break;
       case 'boom': spark(e.x, e.y, 6, '#ffb050'); if (e.r) { ring(e.x, e.y, e.r, '#ff9a3d', .3, 1); snd('boom', e); } break;
       case 'cast': ring(e.x, e.y, e.r, { fire: '#ff5a3c', fear: '#d8202a', summon: '#f1e6cf', heal: '#ff7aa0', eye: '#7ee0ea' }[e.k], .5, 1); if (e.k === 'fire') { spark(e.x, e.y, 26, '#ff9a3d', 3.5); shake = Math.max(shake, .15); } Sound.play('cast'); break;
-      case 'dig': spark(e.x, e.y, 8, '#a86a58'); if (e.g) { pop(e.x, e.y, `+${e.g}G`, '#ffd24a', 1); snd('gold', e); } else if (e.m) { pop(e.x, e.y, `魔素+${e.m}`, '#9fe2ee', 1); snd('gold', e); } else snd('dig', e); break;
+      case 'dig': spark(e.x, e.y, 8, '#a86a58'); if (e.g) { pop(e.x, e.y, `+${e.g}G`, '#ffd24a', 1); snd('gold', e); } else if (e.m) { pop(e.x, e.y, `魔素+${e.m}`, '#9fe2ee', 1); snd('gold', e); } else { pop(e.x, e.y, `-${e.c}G`, '#c9a79a'); snd('dig', e); } break;
       case 'fill': case 'place': spark(e.x, e.y, 8, '#e9dfc9'); snd('place', e); break; case 'gate': spark(e.x, e.y, 14, '#c9ced1'); Sound.play('gate'); break;
       case 'up': case 'mlevel': ring(e.x, e.y, .7, '#ffd24a'); if (e.t === 'mlevel') pop(e.x, e.y, 'Lv UP', '#ffd24a', 1); snd('up', e); break;
       case 'tame': ring(e.x, e.y, 1.4, '#d8202a', .8, 1); spark(e.x, e.y, 24, '#ff5a3c'); pop(e.x, e.y, '隷属', '#ff9a7a', 1); Sound.play('level'); break; case 'cow': pop(e.x, e.y - .2, '弱った', '#ffd24a', 1); break;
@@ -307,7 +316,7 @@
   const hints = () => S.lairs.filter(l => l.state === 'hidden' && (!S.tut || l.id === 0)).sort((a, b) => Math.hypot(a.x - 48, a.y - 14) - Math.hypot(b.x - 48, b.y - 14)).slice(0, 3);
   function scene() {
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#10080c'; g.fillRect(0, 0, cv.width, cv.height); flushDirty(); budget = 6;
-    const z = cam.z * dpr, sh = shake > 0 && !calm.matches ? shake * 8 * dpr : 0, ox = cam.x * dpr + (Math.random() - .5) * sh, oy = cam.y * dpr + (Math.random() - .5) * sh, rt = S.t;
+    const z = cam.z * dpr, sh = shake > 0 && !calm.matches ? shake * 8 * dpr : 0, ox = Math.round(cam.x * dpr + (Math.random() - .5) * sh), oy = Math.round(cam.y * dpr + (Math.random() - .5) * sh), rt = S.t;
     const x0 = Math.max(0, Math.floor(-cam.x / cam.z)), y0 = Math.max(0, Math.floor(-cam.y / cam.z)), x1 = Math.min(W - 1, Math.ceil((vw - cam.x) / cam.z)), y1 = Math.min(H - 1, Math.ceil((vh - cam.y) / cam.z));
     for (let b = y0 / CN | 0; b <= (y1 / CN | 0); b++) for (let a = x0 / CN | 0; a <= (x1 / CN | 0); a++) { const X = Math.floor(a * CN * z + ox), Y = Math.floor(b * CN * z + oy), X2 = Math.floor((a + 1) * CN * z + ox), Y2 = Math.floor((b + 1) * CN * z + oy); g.drawImage(chunk(a, b), X, Y, X2 - X, Y2 - Y); }
     g.setTransform(z, 0, 0, z, ox, oy); g.translate(.5, .5); // 以後、整数座標がマスの中心
@@ -322,8 +331,8 @@
     }
     for (const e of S.ents) if (e.known && vis(e.x, 2)) list.push([2.1, () => { const m = Sim.gateMax(e); Art.gate(g, e.x, Sim.GATE, e, e.hp / m); if (e.hp < m) bar(e.x, 1, 2, e.hp / m, '#c9ced1'); }]);
     const [tx, ty] = D.THRONE; if (vis(tx, ty)) list.push([ty + .1, () => Art.throne(g, tx, ty, 1.15, now, S.core / Sim.coreMax(S))]);
-    const U = (k, u, col) => { if (!vis(u.x, u.y)) return; list.push([u.y + (u.oy || 0), () => {
-      const x = u.x + (u.ox || 0), y = u.y + (u.oy || 0), a = Math.max(0, 1 - (rt - (u.atkT ?? -9)) / .22), hit = rt - (u.hit ?? -9) < .09, big = D.HERO[k]?.boss || k === 'dragon' || k === 'king' || u.lead;
+    const U = (k, u, col, at = lerp(u)) => { if (!vis(u.x, u.y)) return; list.push([at.y, () => {
+      const x = at.x, y = at.y, a = Math.max(0, 1 - (rt - (u.atkT ?? -9)) / .22), hit = rt - (u.hit ?? -9) < .09, big = D.HERO[k]?.boss || k === 'dragon' || k === 'king' || u.lead;
       if (u.side === 'wild') { g.fillStyle = u.cow ? '#ffd24a66' : '#ff5a3c30'; g.beginPath(); g.ellipse(x, y + .3, .42, .16, 0, 0, 7); g.fill(); }
       if (u.follow) { g.strokeStyle = '#d8202a'; g.lineWidth = .05; g.beginPath(); g.ellipse(x, y + .3, .38, .14, 0, 0, 7); g.stroke(); }
       Art.unit(g, k, x, y - .08, (u.temp ? .8 : .92) * (hit ? 1.07 : 1), { t: now + (u.id || 0) * .37, moving: rt - (u.mv ?? -9) < .1, atk: a, face: u.face, rage: u.rage, lead: u.lead, alpha: u.rise || u.temp || u.tele ? .75 : 1 }); g.globalAlpha = 1;
@@ -333,12 +342,13 @@
       if (u.cow) { const q = Math.sin(now * 6) * .06; g.fillStyle = '#ffd24a'; g.strokeStyle = '#1a0d12'; g.lineWidth = .05; g.beginPath(); g.moveTo(x - .16, y - top - .42 + q); g.lineTo(x + .16, y - top - .42 + q); g.lineTo(x, y - top - .16 + q); g.closePath(); g.stroke(); g.fill(); }
       if (u.loot) Art.obj(g, 'chest', x - .2, y + .1, .32, {});
     }]); };
-    for (const u of S.imps) U('imp', { ...u, hp: 1, max: 1 }); for (const u of S.units) if (!u.down && S.seen[Sim.cell(u)]) U(u.skin || u.k, u, u.side === 'wild' ? '#ff9a3d' : '#6fce6a'); for (const f of S.foes) U(f.k, f, '#ff6a50'); if (!S.king.dead) U('king', S.king, '#ffd24a');
+    for (const u of S.imps) U('imp', { ...u, hp: 1, max: 1 }, '', lerp(u)); for (const u of S.units) if (!u.down && S.seen[Sim.cell(u)]) U(u.skin || u.k, u, u.side === 'wild' ? '#ff9a3d' : '#6fce6a'); for (const f of S.foes) U(f.k, f, '#ff6a50'); if (!S.king.dead) U('king', S.king, '#ffd24a');
+    if (!S.king.dead && S.king.ax != null) { const p = lerp(S.king), a = Math.atan2(S.king.ay, S.king.ax), c = Math.cos(a), s = Math.sin(a), X = p.x + c * .72, Y = p.y + .22 + s * .55; g.fillStyle = '#ffd24a'; g.strokeStyle = '#1a0d12'; g.lineWidth = .05; g.beginPath(); g.moveTo(X + c * .17, Y + s * .17); g.lineTo(X - s * .14, Y + c * .14); g.lineTo(X + s * .14, Y - c * .14); g.closePath(); g.stroke(); g.fill(); } // 攻撃の向き
     list.sort((a, b) => a[0] - b[0]); for (const l of list) l[1]();
-    for (const s of S.shots) { if (s.k === 'archer') { const a = Math.atan2(s.v.y - s.y, s.v.x - s.x); g.save(); g.translate(s.x, s.y - .1); g.rotate(a); g.fillStyle = '#f4ead5'; g.fillRect(-.22, -.02, .4, .045); g.restore(); } else Art.flame(g, s.x, s.y, s.k === 'dragon' ? 1.4 : .8, now); }
+    for (const s of S.shots) { const p = lerp(s); if (s.k === 'archer') { const a = Math.atan2(s.v.y - p.y, s.v.x - p.x); g.save(); g.translate(p.x, p.y - .1); g.rotate(a); g.fillStyle = '#f4ead5'; g.fillRect(-.22, -.02, .4, .045); g.restore(); } else Art.flame(g, p.x, p.y, s.k === 'dragon' ? 1.4 : .8, now); }
     // 選択・照準
     const boxAt = (x, y, col) => { g.strokeStyle = col; g.lineWidth = .08; g.strokeRect(x - .46, y - .46, .92, .92); };
-    if (sel?.t === 'mon') { const u = S.units.find(q => q.id === sel.id); if (u && !u.down) { boxAt(u.x, u.y, '#fff'); if (u.side === 'mine') { g.setLineDash([.15, .12]); boxAt(u.home % W, u.home / W | 0, '#ffffff90'); g.setLineDash([]); } } }
+    if (sel?.t === 'mon') { const u = S.units.find(q => q.id === sel.id); if (u && !u.down) { const p = lerp(u); boxAt(p.x, p.y, '#fff'); if (u.side === 'mine') { g.setLineDash([.15, .12]); boxAt(u.home % W, u.home / W | 0, '#ffffff90'); g.setLineDash([]); } } }
     if (sel?.t === 'obj') { const x = sel.id % W, y = sel.id / W | 0, r = { flame: 1.6, spring: 3, banner: 3, ward: 6 }[S.objs[sel.id]?.k]; boxAt(x, y, '#fff'); if (r) { g.beginPath(); g.arc(x, y, r, 0, 7); g.strokeStyle = '#ffffff90'; g.lineWidth = .05; g.stroke(); } }
     if (S.king.dest != null) { g.strokeStyle = '#ffd24a90'; g.lineWidth = .06; g.beginPath(); g.ellipse(S.king.dest % W, (S.king.dest / W | 0) + .25, .35, .15, 0, 0, 7); g.stroke(); }
     if (hover && ptr.size < 2) {
@@ -347,7 +357,7 @@
     }
     // エフェクト
     rings = rings.filter(r => now - r.t < r.life);
-    for (const r of rings) { const q = (now - r.t) / r.life; g.globalAlpha = 1 - q; if (r.claw) { g.strokeStyle = '#ff5a3c'; g.lineWidth = .09; for (const d of [-.16, 0, .16]) { g.beginPath(); g.moveTo(r.x + d + .2, r.y - .4); g.quadraticCurveTo(r.x + d + .1, r.y, r.x + d - .2, r.y - .4 + .8 * Math.min(1, q * 3)); g.stroke(); } } else { g.beginPath(); g.arc(r.x, r.y, r.r * (.4 + .6 * Math.sqrt(q)), 0, 7); g.strokeStyle = r.col; g.lineWidth = .1; g.stroke(); if (r.fill) { g.globalAlpha *= .4; g.fillStyle = r.col; g.fill(); } } }
+    for (const r of rings) { const q = (now - r.t) / r.life; g.globalAlpha = 1 - q; if (r.swing) { const k = Math.min(1, q * 2.2), s = r.a - r.w, e = s + r.w * 2 * k; for (const [m, c, lw] of [[.92, '#ff5a3c', .16], [.74, '#ffd24a', .1], [.56, '#ff5a3c', .07]]) { g.strokeStyle = c; g.lineWidth = lw; g.lineCap = 'round'; g.beginPath(); g.arc(r.x, r.y, r.r * m, s, e); g.stroke(); } g.lineCap = 'butt'; } else { g.beginPath(); g.arc(r.x, r.y, r.r * (.4 + .6 * Math.sqrt(q)), 0, 7); g.strokeStyle = r.col; g.lineWidth = .1; g.stroke(); if (r.fill) { g.globalAlpha *= .4; g.fillStyle = r.col; g.fill(); } } }
     g.globalAlpha = 1; parts = parts.filter(p => now - p.t < p.life); for (const p of parts) { const q = now - p.t; g.globalAlpha = 1 - q / p.life; g.fillStyle = p.col; g.fillRect(p.x + p.vx * q - p.r / 2, p.y + p.vy * q + 3 * q * q - p.r / 2, p.r, p.r); }
     // Safari は 1px 未満のフォントを正しく描けないので画面座標で文字を描く
     g.globalAlpha = 1; texts = texts.filter(t => now - t.t < .9); g.setTransform(1, 0, 0, 1, 0, 0); g.textAlign = 'center'; g.lineJoin = 'round'; g.strokeStyle = '#1a0d12';
@@ -381,12 +391,18 @@
   }
 
   // ---------- ループ ----------
+  // 規則は一定間隔で進み、描画はその間を補う。120Hz の画面でも動きが途切れない
+  const was = new WeakMap(); let mix = 1;
+  const mark1 = u => { const q = was.get(u); if (q) { q.x = u.x; q.y = u.y; } else was.set(u, { x: u.x, y: u.y }); };
+  function snap() { mark1(S.king); S.units.forEach(mark1); S.foes.forEach(mark1); S.imps.forEach(mark1); S.shots.forEach(mark1); }
+  function lerp(u) { const q = was.get(u); return !q || Math.abs(q.x - u.x) + Math.abs(q.y - u.y) > 1 ? u : { x: q.x + (u.x - q.x) * mix, y: q.y + (u.y - q.y) * mix }; }
   let last = performance.now(), acc = 0, tick = 0, slow = 0, keep = 0;
   function frame(ts) {
     requestAnimationFrame(frame); const dt = Math.min(.1, Math.max(0, (ts - last) / 1000)); last = ts; now += dt; shake = Math.max(0, shake - dt); if (!S) return poster();
     if (!paused && modal.hidden && !S.over) {
       const DT = speed > 1 ? 1 / 30 : 1 / 60, t0 = performance.now(); acc = Math.min(acc + dt * speed, .3);
-      follow(dt); while (acc >= DT && !S.over) { steer(); Sim.step(S, DT); acc -= DT; if (performance.now() - t0 > 24) { acc = 0; break; } } // 重いときは時間を遅らせて操作感を守る
+      while (acc >= DT && !S.over) { steer(); snap(); Sim.step(S, DT); acc -= DT; if (performance.now() - t0 > 24) { acc = 0; break; } } // 重いときは時間を遅らせて操作感を守る
+      mix = Math.min(1, acc / DT); follow(dt);
       if ((keep += dt) > 10) { keep = 0; persist(); }
     }
     if (S.fx.length) effects(); if (!S) return;

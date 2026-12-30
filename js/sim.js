@@ -68,7 +68,7 @@ const Sim = (() => {
     for (const [k, v] of [['fx', []], ['fields', new Map()], ['ver', 1], ['shots', []], ['dirty', []]]) Object.defineProperty(S, k, { value: v, writable: true, configurable: true, enumerable: false });
     return S;
   }
-  const save = S => JSON.stringify(S, (k, v) => k === 'st' || k === 'to' ? undefined : v);
+  const save = S => JSON.stringify(S, (k, v) => k === 'st' || k === 'to' || k === 'inp' ? undefined : v);
   function load(txt) {
     try {
       const S = JSON.parse(txt);
@@ -76,7 +76,7 @@ const Sim = (() => {
         const Q = create(S.diff, S.seed); Q.king.lv = S.king.lv | 0 || 1; Q.king.xp = 0; for (const k in S.king.perks) if (D.PERK[k]) Q.king.perks[k] = S.king.perks[k]; Q.pend = S.pend | 0; Q.gold += Math.min(1500, S.gold | 0); Q.core = coreMax(Q); Q.king.hp = Q.king.max = kingStat(Q).hp; say(Q, '以前の魔王の力を受け継いだ'); return Q;
       }
       if (!S || S.v !== 2 || !Array.isArray(S.tiles) || S.tiles.length !== N || S.seen?.length !== N || !D.DIFF[S.diff] || !S.king || !['units', 'foes', 'imps', 'ents', 'lairs', 'wait', 'incoming', 'prisoners'].every(k => Array.isArray(S[k]))) return null;
-      init(S); for (const u of S.units) u.st = monStat(S, u); for (const f of S.foes) f.st = foeStat(S, f); return S;
+      init(S); for (const u of S.units) u.st = monStat(S, u); for (const f of S.foes) f.st = foeStat(S, f); for (const u of [...S.units, ...S.foes]) delete u.ox, delete u.oy; return S;
     } catch { return null; }
   }
   const changed = (S, i) => { S.ver++; S.fields.clear(); if (i != null) S.dirty.push(i); };
@@ -88,6 +88,7 @@ const Sim = (() => {
   // ---------- 派生値 ----------
   const objs = (S, k) => Object.keys(S.objs).filter(i => S.objs[i].k === k && S.seen[i]).map(i => S.objs[i]), count = (S, k) => objs(S, k).length;
   const mine = S => S.units.filter(u => u.side === 'mine' && !u.temp);
+  const digCost = (S, i) => D.DIG, isOre = t => t === T.GOLD || t === T.GEM; // 金になる鉱石は、採れた金から費用を払える
   const price = (S, k) => k === 'imp' ? Math.round(D.IMP * (1 + .4 * (S.imps.length - 3))) : D.MON[k] ? Math.round(D.MON[k].cost * (1 + .06 * mine(S).filter(m => m.k === k).length)) : Math.round(D.OBJ[k].cost * (1 + (k === 'nest' ? .15 : .05) * count(S, k)));
   const owned = S => S.lairs.filter(l => l.state === 'owned');
   const unlocked = (S, k) => D.MON[k] ? !D.MON[k].hide && (S.king.lv >= D.MON[k].lv || owned(S).some(l => l.k === k)) : S.king.lv >= D.OBJ[k].lv;
@@ -172,23 +173,25 @@ const Sim = (() => {
   function digDone(S, i, foe) {
     const t = S.tiles[i], { x, y } = pos(i), was = field(S, THR, 'm'); S.tiles[i] = T.FLOOR; delete S.jobs[i]; changed(S, i); if (!foe) S.stats.dug++;
     let g = 0, m = 0; if (!foe) { if (t === T.GOLD) g = 22 + (y / 6 | 0); if (t === T.GEM) g = 85; if (t === T.MANA) m = 14; }
-    S.gold += g; S.mana = Math.min(manaMax(S), S.mana + m); emit(S, foe ? 'breach' : 'dig', { x, y, g, m });
+    const c = foe ? 0 : digCost(S, i); S.gold = Math.max(0, S.gold + g - c); S.mana = Math.min(manaMax(S), S.mana + m); emit(S, foe ? 'breach' : 'dig', { x, y, g, m, c });
     if (!S.objs[i]) for (const [a, b] of N4) if (inb(x + a, y + b)) { const n = at(x + a, y + b); if (S.tiles[n] === T.FLOOR && was[n] >= INF && linked(S, n)) openCavern(S, n); }
     reveal(S, i, 4);
   }
   function stepImp(S, u, dt) {
     if (u.job != null && !S.jobs[u.job]) { u.job = null; u.w = 0; }
     if (u.job == null) {
-      if ((u.cd -= dt) > 0) return; u.cd = .35; const c = cell(u);
-      if (!linked(S, c)) { u.x = D.THRONE[0]; u.y = D.THRONE[1] + 1; u.to = null; return; }
+      const c = cell(u); if ((u.cd -= dt) > 0) { if (u.idle != null) walk(S, u, field(S, u.idle, 'm', 6), dt, .8); return; } u.cd = .35;
+      if (!linked(S, c)) { u.x = D.THRONE[0]; u.y = D.THRONE[1] + 1; return; }
       let any = false; for (const _ in S.jobs) { any = true; break; }
-      if (!any) { if (dist(u, S.imps[0]) > 40 || Math.random() < .12) { const f = localFloor(S.tiles, c, 2); u.idle = pick(f); } if (u.idle != null) walk(S, u, field(S, u.idle, 'm', 6), .35, .8); return; }
+      if (!any) { if (dist(u, S.imps[0]) > 40 || Math.random() < .12) { const f = localFloor(S.tiles, c, 2); u.idle = pick(f); } if (u.idle != null) walk(S, u, field(S, u.idle, 'm', 6), dt, .8); return; }
+      let rich = false; if (S.gold < D.DIG) for (const j in S.jobs) if (isOre(S.tiles[j]) && N4.some(([a, b]) => S.tiles[+j + a + b * W] === T.FLOOR)) { rich = true; break; } // 金欠なら掘れる鉱石を優先
       const taken = new Set(S.imps.map(p => p.job)), q = [c], vis = new Set(q);
-      find: for (let h = 0; h < q.length; h++) { const { x, y } = pos(q[h]); for (const [a, b] of N4) { const n = at(x + a, y + b); if (!inb(x + a, y + b) || vis.has(n)) continue; vis.add(n); if (S.jobs[n] && !taken.has(n)) { u.job = n; u.from = q[h]; break find; } if (S.tiles[n] === T.FLOOR) q.push(n); } }
+      find: for (let h = 0; h < q.length; h++) { const { x, y } = pos(q[h]); for (const [a, b] of N4) { const n = at(x + a, y + b); if (!inb(x + a, y + b) || vis.has(n)) continue; vis.add(n); if (S.jobs[n] && !taken.has(n) && (S.gold >= D.DIG || S.jobs[n] !== 'dig' || isOre(S.tiles[n]) || !rich)) { u.job = n; u.from = q[h]; u.idle = null; break find; } if (S.tiles[n] === T.FLOOR) q.push(n); } }
       if (u.job == null) return;
     }
-    const c = cell(u); if (c !== u.from || u.to != null) { if (!walk(S, u, field(S, u.from, 'm'), dt, 3.4)) { u.job = null; u.to = null; } return; }
-    const k = S.jobs[u.job], p = pos(u.job); u.w += dt * (1 + .03 * S.king.lv); u.atkT = S.t - (S.t * 3 % 1) * .3; if (Math.abs(p.x - u.x) > .1) u.face = Math.sign(p.x - u.x);
+    const c = cell(u); if (c !== u.from || dist(u, pos(c)) > .3) { if (!walk(S, u, field(S, u.from, 'm'), dt, 3.4)) u.job = null; return; }
+    const k = S.jobs[u.job], p = pos(u.job); rest(S, u, dt);
+    if (k === 'dig' && S.gold < digCost(S, u.job) && !isOre(S.tiles[u.job])) { if (S.t - (S.last.broke ?? -99) > 25) { S.last.broke = S.t; say(S, `掘る資金が足りない(1マス${D.DIG}G)。金の鉱脈なら掘れる`); } if (S.gold < D.DIG) for (const j in S.jobs) if (isOre(S.tiles[j])) { u.job = null; u.cd = .5; break; } return; } u.w += dt * (1 + .03 * S.king.lv); u.atkT = S.t - (S.t * 3 % 1) * .3; if (Math.abs(p.x - u.x) > .1) u.face = Math.sign(p.x - u.x);
     if (u.w < (k === 'fill' ? 1 : S.tiles[u.job] === T.ROCK ? 1.1 : 2)) return;
     const i = u.job; u.w = 0; u.job = null; u.cd = 0;
     if (k === 'dig') { if (jobErr(S, 'dig', i) || !DIGGABLE.includes(S.tiles[i])) delete S.jobs[i]; else digDone(S, i); return; }
@@ -290,20 +293,72 @@ const Sim = (() => {
       const q = S.wait[j], inside = S.foes.filter(f => f.e === n).length;
       if (q.role !== 'core' && (e.closed || S.t - q.t > 50)) { S.wait.splice(j, 1); S.grps[q.g].n--; continue; }
       if (inside >= (e.closed ? 8 : e.w * 7)) { S.wait.push(S.wait.splice(j, 1)[0]); e.cd = .5; continue; }
-      S.wait.splice(j, 1); e.cd = 1.5 / e.w; const f = { hero: 1, id: S.uid++, k: q.k, g: q.g, role: q.role, e: n, lv: D.HERO[q.k].boss ? Math.max(0, q.lv - 60) : q.lv, x: e.x + (Math.random() * 3 | 0) - 1, y: 0, cd: .3, stun: 0, slow: 0, loot: 0, busy: 0, pat: rnd(55, 100), face: 1, ox: rnd(-.2, .2), oy: rnd(-.15, .15) };
+      S.wait.splice(j, 1); e.cd = 1.5 / e.w; const f = { hero: 1, id: S.uid++, k: q.k, g: q.g, role: q.role, e: n, lv: D.HERO[q.k].boss ? Math.max(0, q.lv - 60) : q.lv, x: e.x + rnd(-1, 1), y: rnd(0, .2), cd: .3, stun: 0, slow: 0, loot: 0, busy: 0, pat: rnd(55, 100), face: 1 };
       f.st = foeStat(S, f); f.hp = f.max = f.st.hp; S.foes.push(f); if (f.st.boss) emit(S, 'boss', { name: f.st.name + ' 出現' });
     }
   }
 
   // ---------- 移動とダメージ ----------
-  function walk(S, u, f, dt, spd, gate) {
-    let left = spd * dt, ok = true;
-    for (let g = 0; g < 8 && left > 1e-6; g++) {
-      if (u.to == null) { const n = next(f, cell(u)); if (n < 0) { ok = f[cell(u)] === 0; break; } if (gate && !gate(n)) return true; u.to = n; }
-      const tx = u.to % W, ty = u.to / W | 0, dx = tx - u.x, dy = ty - u.y, d = Math.hypot(dx, dy); if (Math.abs(dx) > .05) u.face = Math.sign(dx);
-      if (d <= left) { u.x = tx; u.y = ty; u.to = null; left -= d; } else { u.x += dx / d * left; u.y += dy / d * left; left = 0; } u.mv = S.t;
+  // 全員がマス目に縛られず動く。体は半径 BODY の円で、壁には滑り、速度はなめらかに変わる。
+  // 経路はマス単位の距離場から先のマス列を取り出し、まっすぐ見通せるいちばん遠い点へ向かう。
+  const BODY = .27, hide = (u, k, v) => Object.defineProperty(u, k, { value: v, writable: true, configurable: true, enumerable: false });
+  function solid(S, x, y, foe) {
+    if (!inb(x, y)) return true; const i = at(x, y); if (S.tiles[i] !== T.FLOOR) return true;
+    return foe && (S.objs[i]?.k === 'door' || (y === GATE && !!entAt(S, i)?.closed && entAt(S, i).hp > 0));
+  }
+  function push(S, x, y, foe, r = BODY) { // 円を壁の外へ押し出す。いま居るマスは壁と見なさない(門や扉が閉じても抜け出せる)
+    const cx = Math.round(x), cy = Math.round(y);
+    for (let k = 0; k < 2; k++) for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) {
+      if ((!a && !b) || !solid(S, cx + a, cy + b, foe)) continue;
+      const qx = clamp(x, cx + a - .5, cx + a + .5), qy = clamp(y, cy + b - .5, cy + b + .5), dx = x - qx, dy = y - qy, d = Math.hypot(dx, dy); if (d >= r) continue;
+      if (d > 1e-6) { x = qx + dx / d * r; y = qy + dy / d * r; } else { x -= a * r; y -= b * r; }
     }
-    return ok;
+    return [x, y];
+  }
+  function glide(S, u, vx, vy, dt) { // 望む速度へなめらかに近づけ、壁に沿って動かす
+    const foe = !!u.hero, q = 1 - Math.exp(-(u.king ? 16 : 11) * dt), v = u.v || hide(u, 'v', { x: 0, y: 0 }).v; v.x += (vx - v.x) * q; v.y += (vy - v.y) * q;
+    if (!vx && !vy && Math.hypot(v.x, v.y) < .04) { v.x = v.y = 0; return 0; }
+    const ox = u.x, oy = u.y, cx = Math.round(ox), cy = Math.round(oy), [x, y] = push(S, ox + v.x * dt, oy + v.y * dt, foe), nx = Math.round(x), ny = Math.round(y);
+    if ((nx !== cx || ny !== cy) && (solid(S, nx, ny, foe) || (nx !== cx && ny !== cy && solid(S, nx, cy, foe) && solid(S, cx, ny, foe)))) { v.x = v.y = 0; return 0; }
+    u.x = x; u.y = y; const d = Math.hypot(x - ox, y - oy); if (d > .25 * dt) u.mv = S.t; if (Math.abs(v.x) > .35) u.face = Math.sign(v.x); return d;
+  }
+  function apart(S, u, max) { // 仲間と重ならないよう軽く離れる
+    let x = 0, y = 0; if (u.k === 'imp') return [0, 0];
+    for (const w of u.hero ? S.foes : S.units) { if (w === u || w.down || w.gone || w.side !== u.side) continue; const dx = u.x - w.x, dy = u.y - w.y; if (dx > .5 || dx < -.5 || dy > .5 || dy < -.5) continue; const d = Math.hypot(dx, dy); if (d >= .5) continue; if (d < .01) { const a = u.id * 2.4; x += Math.cos(a); y += Math.sin(a); } else { const p = (.5 - d) / .5 / d; x += dx * p; y += dy * p; } }
+    const d = Math.hypot(x, y), k = d > 1 ? max / d : max; return [x * k, y * k];
+  }
+  const rest = (S, u, dt) => { const [x, y] = apart(S, u, .7); glide(S, u, x, y, dt); }; // その場で構える
+  function clear(S, u, x, y, foe) { // 体の幅ごとまっすぐ通れるか
+    const dx = x - u.x, dy = y - u.y, d = Math.hypot(dx, dy), n = Math.ceil(d / .22), r = BODY - .03, me = cell(u);
+    for (let i = 1; i <= n; i++) {
+      const px = u.x + dx * i / n, py = u.y + dy * i / n, c = at(Math.round(px), Math.round(py)); if (foe && c !== me && S.objs[c] && D.OBJ[S.objs[c].k].tab === 'trap') return false;
+      for (const [a, b] of [[r, r], [r, -r], [-r, r], [-r, -r]]) { const qx = Math.round(px + a), qy = Math.round(py + b); if (at(qx, qy) !== me && solid(S, qx, qy, foe)) return false; }
+    }
+    return true;
+  }
+  function next8(S, f, c, foe) { // 開けた場所では斜めの歩みも選ぶ
+    const x = c % W, y = c / W | 0; let b = next(f, c), bv = b < 0 ? f[c] : f[b]; if (b < 0) return b;
+    for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { if (!inb(x + dx, y + dy)) continue; const n = at(x + dx, y + dy); if (f[n] < bv && f[at(x + dx, y)] < f[c] && f[at(x, y + dy)] < f[c] && !solid(S, x + dx, y, foe) && !solid(S, x, y + dy, foe) && !solid(S, x + dx, y + dy, foe)) { bv = f[n]; b = n; } }
+    return b;
+  }
+  function walk(S, u, f, dt, spd, gate) { // f の示す先へ進む。たどり着けなければ false
+    const foe = !!u.hero, c = cell(u), home = pos(c); let tx = home.x, ty = home.y, end = false;
+    if (f[c] >= INF) { rest(S, u, dt); return false; }
+    if (f[c] === 0) end = true;
+    else {
+      const n = next(f, c); if (n < 0) { rest(S, u, dt); return false; }
+      if (gate && solid(S, n % W, n / W | 0, true)) { const [ax, ay] = apart(S, u, .7); glide(S, u, (home.x - u.x) * 2 + ax, (home.y - u.y) * 2 + ay, dt); if (Math.abs(n % W - u.x) > .1) u.face = Math.sign(n % W - u.x); gate(n); return true; }
+      let g = u.nav; if (!g || g.f !== f || g.ver !== S.ver || S.t > g.t || Math.hypot(g.x - u.x, g.y - u.y) < .3) {
+        let w = next8(S, f, c, foe), p = pos(w), e = f[w] === 0; for (let k = 0, q = w; k < 8 && f[q] > 0; k++) { q = next8(S, f, q, foe); if (q < 0 || solid(S, q % W, q / W | 0, foe)) break; const r = pos(q); if (!clear(S, u, r.x, r.y, foe)) break; p = r; e = f[q] === 0; }
+        if (u.v && S.t < (u.stuck || 0)) { p = Math.hypot(home.x - u.x, home.y - u.y) > .08 ? home : pos(n); e = false; }
+        g = hide(u, 'nav', { f, ver: S.ver, t: S.t + .2, x: p.x, y: p.y, e, off: g?.off || 0 }).nav;
+      }
+      tx = g.x; ty = g.y; end = g.e;
+    }
+    const dx = tx - u.x, dy = ty - u.y, d = Math.hypot(dx, dy); if (end && d < .07) { rest(S, u, dt); return true; }
+    const s = end ? Math.min(spd, d * 9) : spd, [ax, ay] = apart(S, u, Math.min(s, spd) * .4), m = glide(S, u, d > 1e-6 ? dx / d * s + ax : ax, d > 1e-6 ? dy / d * s + ay : ay, dt);
+    if (u.nav && !end) { if (m < spd * dt * .2) { if ((u.nav.off += dt) > .5) { u.nav.off = 0; u.nav.t = 0; hide(u, 'stuck', S.t + .6); } } else u.nav.off = 0; } // 角に引っかかったらマスの中央へ戻る
+    return true;
   }
   function hurt(S, u, raw, src, pierce) {
     if (u.hp <= 0) return; const def = u.king ? D.KING.def : u.st.def, n = Math.max(raw * .25, raw - (pierce ? 0 : def)), my = src?.king || src?.side === 'mine';
@@ -314,10 +369,10 @@ const Sim = (() => {
     if (u.hero && u.k === 'brave' && !u.rage && u.hp > 0 && u.hp < u.max / 2) { u.rage = 1; u.hp += u.max * .2; u.st = foeStat(S, u); emit(S, 'rage', { x: u.x, y: u.y }); }
     if (u.hp > 0) return;
     if (u.hero) return fall(S, u, src);
-    if (u.king) { u.hp = 0; u.dead = 15; u.dest = u.to = null; emit(S, 'kingdown', { x: u.x, y: u.y }); return; }
+    if (u.king) { u.hp = 0; u.dead = 15; u.dest = null; u.inp = null; emit(S, 'kingdown', { x: u.x, y: u.y }); return; }
     if (u.k === 'skeleton' && !u.temp && !u.risen) { u.risen = 1; u.hp = u.max * .5; u.rise = 1.2; emit(S, 'rise', { x: u.x, y: u.y }); return; }
     emit(S, 'mondown', { x: u.x, y: u.y });
-    if (u.side === 'mine' && !u.temp) { u.down = 40; u.to = u.tgt = null; u.risen = 0; return; }
+    if (u.side === 'mine' && !u.temp) { u.down = 40; u.tgt = null; u.risen = 0; return; }
     u.gone = 1; if (u.side === 'wild' && my) { const g = Math.round(D.MON[u.k].cost * .3); S.gold += g; emit(S, 'gold', { x: u.x, y: u.y, n: g }); kingXp(S, 3 + u.lv * 2); }
     if (u.lead) { const l = S.lairs[u.lair]; if (my) takeLair(S, l); else if (l.state === 'wild') say(S, `「${l.name}」の主が侵入者に討たれた`); }
   }
@@ -391,11 +446,22 @@ const Sim = (() => {
   function stepKing(S, dt) {
     const k = S.king, st = kingStat(S); k.cd -= dt; if (k.max !== st.hp) { k.hp += Math.max(0, st.hp - k.max); k.max = st.hp; }
     if (k.dead) { k.dead -= dt; if (k.dead <= 0) { k.dead = 0; k.hp = k.max; k.x = D.THRONE[0]; k.y = D.THRONE[1] - 1; emit(S, 'rise', { x: k.x, y: k.y }); } return; }
-    if (k.dest != null) { if (!walk(S, k, field(S, k.dest, 'm'), dt, st.spd)) k.dest = null; if (k.to == null && cell(k) === k.dest) k.dest = null; touch(S, k); }
+    const p = k.inp, go = p ? Math.min(1, Math.hypot(p.x, p.y)) : 0; if (k.ax == null) { k.ax = 0; k.ay = -1; }
+    if (go > .05) { // スティックやキーで自由に動く。通路の入口では角に引っかからないよう中央へ寄せる
+      k.dest = null; const m = Math.hypot(p.x, p.y), ux = p.x / m, uy = p.y / m, x = Math.round(k.x), y = Math.round(k.y); let vx = ux * go * st.spd, vy = uy * go * st.spd; k.ax = ux; k.ay = uy;
+      if (Math.abs(ux) > .8 && !solid(S, x + Math.sign(ux), y) && Math.abs(k.y - y) > .5 - BODY && solid(S, x + Math.sign(ux), y + Math.sign(k.y - y))) vy += Math.sign(y - k.y) * st.spd * .6 * go;
+      if (Math.abs(uy) > .8 && !solid(S, x, y + Math.sign(uy)) && Math.abs(k.x - x) > .5 - BODY && solid(S, x + Math.sign(k.x - x), y + Math.sign(uy))) vx += Math.sign(x - k.x) * st.spd * .6 * go;
+      glide(S, k, vx, vy, dt); touch(S, k);
+    } else if (k.dest != null) {
+      if (!walk(S, k, field(S, k.dest, 'm'), dt, st.spd) || (cell(k) === k.dest && dist(k, pos(k.dest)) < .1)) k.dest = null; const m = Math.hypot(k.v?.x || 0, k.v?.y || 0); if (m > .5) { k.ax = k.v.x / m; k.ay = k.v.y / m; } touch(S, k);
+    } else glide(S, k, 0, 0, dt);
     if (S.t - (k.hit ?? -9) > 3) k.hp = Math.min(k.max, k.hp + k.max * .03 * dt);
-    if (k.cd > 0) return; const list = S.foes.filter(h => h.hp > 0 && !h.gone && fair(S, h)).concat(S.units.filter(u => u.side === 'wild' && u.hp > 0 && !u.rise && (!u.cow || u.doom))), v = near(S, k, list, st.range); if (!v) return;
-    k.cd = st.rate; k.atkT = S.t; if (Math.abs(v.x - k.x) > .05) k.face = Math.sign(v.x - k.x); emit(S, 'claw', { x: v.x, y: v.y });
-    for (const h of list) if (h.hp > 0 && (h === v || (dist(h, k) <= st.range && los(S, h, k)))) hurt(S, h, st.atk * (h === v ? 1 : .5), k);
+    // 通常攻撃はボタンを押したときだけ。向いている方向の扇形をなぎ払う(自動照準はしない)
+    if (k.cd > 0 || !(p?.atk || p?.tap)) return; p.tap = 0; k.cd = st.rate; k.atkT = S.t; if (Math.abs(k.ax) > .2) k.face = Math.sign(k.ax); let first = null;
+    const list = S.foes.filter(h => h.hp > 0 && !h.gone && fair(S, h)).concat(S.units.filter(u => u.side === 'wild' && u.hp > 0 && !u.rise && (!u.cow || u.doom))).map(h => [h, dist(h, k)])
+      .filter(([h, d]) => d <= st.range && (d < .45 || ((h.x - k.x) * k.ax + (h.y - k.y) * k.ay) / d >= st.arc) && los(S, k, h)).sort((a, b) => a[1] - b[1]);
+    emit(S, 'swing', { x: k.x, y: k.y, a: Math.atan2(k.ay, k.ax), r: st.range, w: Math.acos(st.arc), hit: list.length });
+    for (const [h] of list) { hurt(S, h, st.atk * (first ? .6 : 1), k); first = h; }
   }
   function strike(S, u, v, atk, foes) { if (Math.abs(v.x - u.x) > .05) u.face = Math.sign(v.x - u.x); u.atkT = S.t; if (u.st.range > 2) S.shots.push({ x: u.x, y: u.y, v, atk, src: u, aoe: u.st.aoe || 0, k: u.k, foes }); else { emit(S, 'slash', { x: v.x, y: v.y }); if (u.st.aoe) { for (const w of foes) if (dist(w, v) <= u.st.aoe) hurt(S, w, atk, u); } else hurt(S, v, atk, u); } }
   function stepMon(S, u, dt, sides) {
@@ -412,12 +478,12 @@ const Sim = (() => {
     }
     const v = u.tgt;
     if (v && v.hp > 0) {
-      if (dist(u, v) <= u.st.range && los(S, u, v)) { if (u.cd <= 0) { u.cd = u.st.rate; let atk = u.st.atk * (!wild && S.unpaid ? .7 : 1); if (!wild) for (const i in S.objs) if (S.objs[i].k === 'banner' && dist(u, pos(+i)) <= 3) { atk *= 1.1 + .15 * S.objs[i].lv; break; } strike(S, u, v, atk, wild ? sides.mine.concat(sides.foes) : v.hero ? sides.foes.filter(f => fair(S, f)) : sides.wild.filter(w => !w.cow)); } return; }
-      walk(S, u, field(S, cell(v), 'm', 12), dt, u.st.spd); return;
+      if (dist(u, v) <= u.st.range && los(S, u, v)) { if (u.cd <= 0) { u.cd = u.st.rate; let atk = u.st.atk * (!wild && S.unpaid ? .7 : 1); if (!wild) for (const i in S.objs) if (S.objs[i].k === 'banner' && dist(u, pos(+i)) <= 3) { atk *= 1.1 + .15 * S.objs[i].lv; break; } strike(S, u, v, atk, wild ? sides.mine.concat(sides.foes) : v.hero ? sides.foes.filter(f => fair(S, f)) : sides.wild.filter(w => !w.cow)); } rest(S, u, dt); return; }
+      if (!walk(S, u, field(S, cell(v), 'm', 12), dt, u.st.spd)) setT(u, null); return;
     }
     if (!wild) touch(S, u);
-    if (u.follow && !S.king.dead) { if (dist(u, S.king) > 1.6 + u.id % 3 * .5 || u.to != null) walk(S, u, field(S, cell(S.king), 'm'), dt, u.st.spd * 1.5); return; }
-    if (cell(u) !== u.home || u.to != null) walk(S, u, field(S, u.home, 'm'), dt, u.st.spd * (wild ? 1 : 1.3)); else u.hp = Math.min(u.max, u.hp + u.max * .02 * dt);
+    if (u.follow && !S.king.dead) { const d = dist(u, S.king) - 1.3 - u.id % 3 * .5; if (d > (u.near ? .5 : 0)) { u.near = 0; walk(S, u, field(S, cell(S.king), 'm'), dt, u.st.spd * 1.5); } else { u.near = 1; rest(S, u, dt); } return; }
+    const at0 = cell(u) === u.home; if (!at0 || dist(u, pos(u.home)) > .12) walk(S, u, field(S, u.home, 'm'), dt, u.st.spd * (wild ? 1 : 1.3)); else glide(S, u, 0, 0, dt); if (at0) u.hp = Math.min(u.max, u.hp + u.max * .02 * dt);
   }
   const setT = (u, v) => Object.defineProperty(u, 'tgt', { value: v, writable: true, configurable: true, enumerable: false }); // 参照は保存しない
   function stepFoe(S, h, dt, sides) {
@@ -428,16 +494,16 @@ const Sim = (() => {
     if (inside && (h.pat -= dt) <= 0 && h.role === 'loot') h.out = 1;
     if (h.k === 'priest' && !h.flee && h.cd <= 0 && (h.heals ??= 10) > 0) { const w = sides.foes.filter(q => q.hp < q.max * .85 && dist(q, h) <= 3 && !q.gone && q.hp > 0).sort((a, b) => a.hp / a.max - b.hp / b.max)[0]; if (w) { h.heals--; const n = 14 + h.lv * .4; w.hp = Math.min(w.max, w.hp + n); h.cd = st.rate; h.atkT = S.t; emit(S, 'heal', { x: w.x, y: w.y, n: Math.round(n) }); return; } }
     const prof = h.k === 'thief' ? 't' : h.k === 'sapper' ? 'd' : 'h'; let goalI = null, run = h.flee || h.out || h.loot;
-    if (run) { goalI = home; if (c < W && h.to == null && Math.abs(h.x - S.ents[h.e].x) <= 1) return leave(S, h, 'exit'); }
-    else if (st.trade) { goalI = at(D.THRONE[0], D.THRONE[1] - 2); if (field(S, goalI, 'h')[c] >= INF) { h.out = 1; return; } if (c === goalI && h.to == null) { if ((h.busy += dt) > 3) { const g = Math.round(50 + S.day * 5 + S.fame * .5 + S.stats.dug * .05); S.gold += g; S.fame += 3; h.out = 1; h.busy = 0; emit(S, 'gold', { x: h.x, y: h.y, n: g }); say(S, `商いが成立し、${g}Gを得た`); } return; } }
+    if (run) { goalI = home; if (c < W && Math.abs(h.x - S.ents[h.e].x) <= 1) return leave(S, h, 'exit'); }
+    else if (st.trade) { goalI = at(D.THRONE[0], D.THRONE[1] - 2); if (field(S, goalI, 'h')[c] >= INF) { h.out = 1; return; } if (c === goalI) { rest(S, h, dt); if ((h.busy += dt) > 3) { const g = Math.round(50 + S.day * 5 + S.fame * .5 + S.stats.dug * .05); S.gold += g; S.fame += 3; h.out = 1; h.busy = 0; emit(S, 'gold', { x: h.x, y: h.y, n: g }); say(S, `商いが成立し、${g}Gを得た`); } return; } }
     else {
-      const foes = sides.mine.concat(sides.wild.filter(w => !w.cow)), v = h.k === 'thief' ? near(S, h, foes, .8, true) : near(S, h, foes, st.range, true); if (v) { if (h.cd <= 0) { h.cd = st.rate; strike(S, h, v, st.atk, foes); } return; }
+      const foes = sides.mine.concat(sides.wild.filter(w => !w.cow)), v = h.k === 'thief' ? near(S, h, foes, .8, true) : near(S, h, foes, st.range, true); if (v) { if (h.cd <= 0) { h.cd = st.rate; strike(S, h, v, st.atk, foes); } rest(S, h, dt); return; }
       if (h.role === 'core') {
         const th = pos(THR); goalI = THR;
-        if (dist(h, th) <= Math.max(1.2, st.range * .8) && los(S, h, th, true)) { if (h.cd <= 0) { h.cd = st.rate; h.atkT = S.t; S.core -= st.atk; emit(S, 'core', { ...th, n: Math.round(st.atk) }); if (S.t - (S.last.core ?? -99) > 20) { S.last.core = S.t; say(S, '魔王核が攻撃されている', 1); } if (S.core <= 0 && S.tut) { S.core = coreMax(S); for (const f of S.foes) f.flee = f.out = 1; say(S, '危ないところだった。練習なので魔王核は元に戻る', 1); } if (S.core <= 0) { S.core = 0; S.over = true; emit(S, 'over', {}); } } return; }
+        if (dist(h, th) <= Math.max(1.2, st.range * .8) && los(S, h, th, true)) { rest(S, h, dt); if (h.cd <= 0) { h.cd = st.rate; h.atkT = S.t; S.core -= st.atk; emit(S, 'core', { ...th, n: Math.round(st.atk) }); if (S.t - (S.last.core ?? -99) > 20) { S.last.core = S.t; say(S, '魔王核が攻撃されている', 1); } if (S.core <= 0 && S.tut) { S.core = coreMax(S); for (const f of S.foes) f.flee = f.out = 1; say(S, '危ないところだった。練習なので魔王核は元に戻る', 1); } if (S.core <= 0) { S.core = 0; S.over = true; emit(S, 'over', {}); } } return; }
       } else {
         let bd = INF; for (const i in S.objs) { const o = S.objs[i]; if (((o.k === 'chest' && o.loot > 0) || o.k === 'cache') && S.seen[i]) { const d = field(S, +i, prof === 'd' ? 'h' : prof)[c]; if (d < bd) { bd = d; goalI = +i; } } }
-        if (goalI != null && c === goalI && h.to == null) { if ((h.busy += dt) > 1.3) { const o = S.objs[c]; h.loot = o.k === 'chest' ? o.loot : o.gold; h.busy = 0; if (o.k === 'chest') { o.loot = 0; o.cd = 25; } else delete S.objs[c]; emit(S, 'steal', { x: h.x, y: h.y, n: h.loot }); } return; }
+        if (goalI != null && c === goalI) { rest(S, h, dt); if ((h.busy += dt) > 1.3) { const o = S.objs[c]; h.loot = o.k === 'chest' ? o.loot : o.gold; h.busy = 0; if (o.k === 'chest') { o.loot = 0; o.cd = 25; } else delete S.objs[c]; emit(S, 'steal', { x: h.x, y: h.y, n: h.loot }); } return; }
         if (goalI == null) { if (h.aim == null || c === h.aim || field(S, h.aim, 'h')[c] >= INF) { const f = field(S, c, 'h', 26), o = []; for (let i = W * 3; i < N; i++) if (f[i] < INF && f[i] > 3) o.push(i); if (!o.length) { h.out = 1; return; } h.aim = pick(o); } goalI = h.aim; }
       }
     }
@@ -478,7 +544,11 @@ const Sim = (() => {
   }
 
   // ---------- 魔王の操作 ----------
-  function order(S, i) { const k = S.king; if (k.dead || S.tiles[i] !== T.FLOOR || !S.seen[i]) return false; const f = field(S, i, 'm'), c = cell(k); if (f[c] >= INF) return false; if (k.to != null && f[k.to] > f[c]) k.to = c; k.dest = i; return true; }
+  function order(S, i) { const k = S.king; if (k.dead || S.tiles[i] !== T.FLOOR || !S.seen[i]) return false; const f = field(S, i, 'm'), c = cell(k); if (f[c] >= INF) return false; k.dest = i; return true; }
+  // 直接操作。x,y は移動の向きと強さ、atk は攻撃ボタンを押しているか
+  const input = S => S.king.inp || (S.king.inp = { x: 0, y: 0, atk: 0, tap: 0 });
+  function drive(S, x, y) { const p = input(S); p.x = x; p.y = y; }
+  function attack(S, on, ax, ay) { if (S.king.dead) return; const p = input(S); if (on && !p.atk) p.tap = 1; p.atk = on ? 1 : 0; if (ax || ay) { const d = Math.hypot(ax, ay); S.king.ax = ax / d; S.king.ay = ay / d; } }
   function cast(S, k, x, y) {
     const d = D.SPELL[k]; if (S.king.dead && k !== 'eye') return '魔王は復活を待っている'; if (S.cds[k] > 0) return 'まだ唱えられない'; if (S.mana < d.mana) return '魔素が足りない'; if (!d.aim) { x = S.king.x; y = S.king.y; }
     const p = { x, y }, i = at(clamp(Math.round(x), 0, W - 1), clamp(Math.round(y), 0, H - 1)), pw = 1 + .3 * perk(S, 'spell');
@@ -488,7 +558,7 @@ const Sim = (() => {
     if (k === 'fear') for (const h of hit) stun(S, h, h.st.boss ? 1.5 : 3);
     if (k === 'heal') for (const u of [S.king, ...S.units]) if ((u.king ? !u.dead : u.side === 'mine' && !u.down) && dist(u, p) <= d.r) u.hp = Math.min(u.max, u.hp + u.max * .45 * pw);
     if (k === 'eye') { reveal(S, i, d.r); const l = S.lairs.find(l => l.state === 'hidden' && Math.hypot(l.x - x, l.y - y) <= d.r); if (l) { l.spied = 1; say(S, `魔眼が「${l.name}」を捉えた。道をつなげば踏み込める`); } }
-    if (k === 'summon') for (let n = 0; n < 3; n++) addUnit(S, 'skeleton', 'mine', i, { lv: Math.min(12, 1 + S.king.lv / 2 | 0), temp: 18, ox: (n - 1) * .25, cd: n * .2 });
+    if (k === 'summon') for (let n = 0; n < 3; n++) addUnit(S, 'skeleton', 'mine', i, { lv: Math.min(12, 1 + S.king.lv / 2 | 0), temp: 18, cd: n * .2 }).x += (n - 1) * .2;
     S.stats.cast = (S.stats.cast || 0) + 1; if (k === 'fire') S.stats.fire = (S.stats.fire || 0) + 1; emit(S, 'cast', { k, x, y, r: d.r }); return null;
   }
   function perkChoices(S) { const r = rng(S.seed + (S.king.lv - S.pend) * 104729), p = Object.keys(D.PERK), out = []; while (out.length < 3) out.push(p.splice(r() * p.length | 0, 1)[0]); return out; }
@@ -496,6 +566,6 @@ const Sim = (() => {
   const doom = (S, id) => { const u = S.units.find(q => q.id === id && q.side === 'wild'); if (!u?.cow) return 'まず弱らせよう'; u.doom = 1; hurt(S, u, 1e6, S.king, true); S.units = S.units.filter(q => !q.gone); return null; };
 
   return { T, W, H, N, THR, GATE, INF, at, inb, pos, cell, dist, rng, create, load, save, perk, count, price, unlocked, owned, cap, capUsed, coreMax, manaMax, upkeep, jail, xpNeed, tier, power, pull, rates, monStat, kingStat, objPower, upCost, reviveCost, refund, gateMax, gateUp, tameCost,
-    field, route, linked, reserved, monAt, mine, entAt, spotErr, jobErr, job, hireImp, place, moveMon, upgrade, sellObj, sellMon, rally, tame, doom, ransom, corrupt, corruptCost, setWidth, setGate, fixGate, send, step, order, cast, perkChoices, choosePerk };
+    field, route, linked, reserved, monAt, mine, entAt, spotErr, jobErr, job, hireImp, place, moveMon, upgrade, sellObj, sellMon, rally, tame, doom, ransom, corrupt, corruptCost, setWidth, setGate, fixGate, send, step, order, drive, attack, digCost, solid, BODY, cast, perkChoices, choosePerk };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;

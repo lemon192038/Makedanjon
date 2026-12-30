@@ -4,10 +4,12 @@ function digTo(S, goal) { // 岩を通ってでも goal へ至る最短路を掘
   const f = Sim.field(S, goal, 'd'), m = Sim.field(S, Sim.THR, 'm'); let c = -1, b = INF; for (let i = W * 4; i < Sim.N; i++) if (m[i] < INF && f[i] < b) { b = f[i]; c = i; }
   for (let g = 0; c >= 0 && c !== goal && g < 200; g++) { let n = -1, v = f[c]; const p = pos(c); for (const [a, e] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) { const q = at(p.x + a, p.y + e); if (Sim.inb(p.x + a, p.y + e) && f[q] < v) { v = f[q]; n = q; } } if (n < 0) break; c = n; if (S.tiles[c] !== T.FLOOR) Sim.job(S, 'dig', c); }
 }
+// 人が狙って攻撃ボタンを押す代わり。近い敵へ向きを合わせて振る
+function fight(S) { const k = S.king; if (k.dead) return; const v = [...S.foes.filter(f => !f.gone && !f.st.trade), ...S.units.filter(u => u.side === 'wild' && !u.cow && u.hp > 0)].filter(u => Sim.dist(u, k) < 1.8).sort((a, b) => Sim.dist(a, k) - Sim.dist(b, k))[0]; Sim.attack(S, !!v, v ? v.x - k.x : 0, v ? v.y - k.y : 0); }
 function think(S, o) {
   while (S.pend) Sim.choosePerk(S, Sim.perkChoices(S)[0]);
   if (S.day <= 2 && !S.roomed) { S.roomed = 1; for (let y = 10; y < 14; y++) for (let x = 40; x < 48; x++) Sim.job(S, 'dig', at(x, y)); }
-  if (Object.keys(S.jobs).length < 4) { // 近い鉱脈 → 次の天然ダンジョン
+  if (Object.keys(S.jobs).length < 4 && S.gold > 30) { // 近い鉱脈 → 次の天然ダンジョン
     const m = Sim.field(S, Sim.THR, 'd'), ore = []; for (let i = 0; i < Sim.N; i++) if (S.seen[i] && [T.GOLD, T.GEM, T.MANA].includes(S.tiles[i]) && m[i] < 260) ore.push(i); ore.sort((a, b) => m[a] - m[b]);
     const L = S.lairs.find(l => l.state === 'hidden'), held = S.lairs.some(l => l.state === 'wild'); if (L && !held && S.king.lv >= 2 + L.id * 1.5) digTo(S, at(L.x, L.y));
     else if (ore.length) for (const i of ore.slice(0, 3)) { digTo(S, i); Sim.job(S, 'dig', i); } else { const l = S.lairs.filter(l => l.state === 'hidden')[0]; if (l) digTo(S, at(l.x, l.y)); }
@@ -35,9 +37,9 @@ function run(diff, seed, o = {}, days = 20) {
   o = { policy: 'kill', chests: 1, ...o }; const rnd = Math.random; Math.random = Sim.rng(seed);
   try {
     const S = Sim.create(diff, seed), log = []; S.policy = o.policy; let n = 0, max = 0;
-    while (!S.over && S.day <= days) { if (n++ % 20 === 0 && !o.idle) think(S, o); Sim.step(S, .05); S.fx.length = 0; S.dirty.length = 0; max = Math.max(max, S.foes.length); if (S.day % 3 === 0 && log.length < S.day / 3) log.push(`d${S.day}:危${S.danger | 0}名${S.fame | 0}金${S.gold}Lv${S.king.lv}枠${Sim.capUsed(S)}核${S.core | 0}巣${Sim.owned(S).length}`); }
+    while (!S.over && S.day <= days) { if (n++ % 20 === 0 && !o.idle) think(S, o); if (!o.idle) fight(S); Sim.step(S, .05); S.fx.length = 0; S.dirty.length = 0; max = Math.max(max, S.foes.length); if (S.day % 3 === 0 && log.length < S.day / 3) log.push(`d${S.day}:危${S.danger | 0}名${S.fame | 0}金${S.gold}Lv${S.king.lv}枠${Sim.capUsed(S)}核${S.core | 0}巣${Sim.owned(S).length}`); }
     return { over: S.over, day: S.day, maxFoes: max, goals: Object.keys(S.goals), stats: S.stats, log, S };
   } finally { Math.random = rnd; }
 }
-module.exports = { run, digTo };
+module.exports = { run, digTo, fight };
 if (require.main === module) { const [, , d = 'normal', p = 'kill', c = 1, days = 20] = process.argv; for (let s = 1; s <= 3; s++) { const t = Date.now(), r = run(d, s, { policy: p, chests: +c }, +days); console.log(d, p, s, r.over ? '陥落' : '存続', r.day + '日', '最大' + r.maxFoes + '人', r.goals.join(), JSON.stringify(r.stats), '\n  ' + r.log.join(' '), (Date.now() - t) + 'ms'); } }

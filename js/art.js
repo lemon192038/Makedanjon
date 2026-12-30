@@ -275,6 +275,7 @@ const Art = (() => {
     if (k === 'dig') at(-.02, .1, .7, () => { c.scale(1.3, 1.3); weapon.pick(); });
     if (k === 'fill') { for (const [x, y] of [[-.36, .08], [.02, .08], [-.17, -.22]]) box(x, y, .35, .27, .05, '#a86a58'); }
     if (k === 'look') { el(-.06, -.06, .24, .24, '#cfe9ee', .07); line(.13, .13, .33, .33, '#8a5a34', .09); }
+    if (k === 'slash') for (const d of [-.2, 0, .2]) { line(.2 + d, -.34, -.12 + d, .32, INK, .17); line(.2 + d, -.34, -.12 + d, .32, '#f1e6cf', .09); }
     if (k === 'sell') { el(.08, .08, .28, .28, '#d99a2c'); el(-.06, -.06, .28, .28, '#ffd24a'); line(-.06, -.18, -.06, .06, '#a8691c', .04); }
     if (k === 'fire') { flameShape(0, .32, 2, 0); }
     if (k === 'fear') { el(0, 0, .34, .24, '#f1e6cf'); el(0, 0, .15, .2, '#d8202a'); el(0, 0, .05, .16, INK, 0); for (const a of [-2.2, -1.57, -.94]) line(Math.cos(a) * .34, Math.sin(a) * .3, Math.cos(a) * .44, Math.sin(a) * .42, '#d8202a', .03); }
