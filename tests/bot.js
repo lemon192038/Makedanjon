@@ -21,11 +21,12 @@ function think(S, o) {
     if (Sim.count(S, 'chest') < o.chests && !room('chest')) continue;
     if (o.policy === 'capture' && !Sim.count(S, 'prison') && !room('prison')) continue;
     if (trapN + g < 4 + S.king.lv && path.length > 3) { const k = ['flame', 'chain', 'swamp', 'spike'].filter(k => Sim.unlocked(S, k)); if (!Sim.place(S, k[(trapN + g) % k.length], path[(trapN + g) * 3 % path.length])) continue; }
-    const ms = Object.keys(D.MON).filter(k => Sim.unlocked(S, k)).reverse(); if (Sim.capUsed(S) + D.MON[ms[0]].cap > Sim.cap(S)) { if (room('nest')) break; continue; }
+    const ms = Object.keys(D.MON).filter(k => Sim.unlocked(S, k) && Sim.price(S, k) < Math.max(100, S.gold * .7)).sort((a, b) => D.MON[b].cost / D.MON[b].cap - D.MON[a].cost / D.MON[a].cap); if (!ms.length) break; if (Sim.capUsed(S) + D.MON[ms[0]].cap > Sim.cap(S)) { if (room('nest')) break; continue; }
     const hf = Sim.field(S, at(48, 9), 'm'); let spot = -1, bd = 25; for (let i = W * 4; i < Sim.N; i++) if (hf[i] < bd && !Sim.spotErr(S, i)) { bd = hf[i]; spot = i; }
     if (spot < 0 || Sim.place(S, ms[g % Math.min(3, ms.length)], spot)) break;
   }
   if (S.gold > 700) for (const i in S.objs) if (['chest', 'nest', 'spike', 'flame', 'chain'].includes(S.objs[i].k)) Sim.upgrade(S, +i);
+  for (const u of S.units) if (u.side === 'mine' && !u.temp && D.MON[u.k].up && u.lv >= Sim.evoLv(u) && S.gold > Sim.evoCost(u) + 60) Sim.evolve(S, u.id);
   for (const u of S.units) if (u.cow && !Sim.tame(S, u.id)) break;
   const l = S.lairs.find(l => l.state === 'wild'), foe = S.foes.filter(f => f.y > 3 && !f.st.trade).sort((a, b) => Sim.dist(a, S.king) - Sim.dist(b, S.king))[0], k = S.king;
   if (S.units.length) Sim.rally(S, !foe && !!l && k.hp > k.max * .5);

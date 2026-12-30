@@ -49,13 +49,17 @@
     const m = Sim.coreMax(S), c = Math.ceil(S.core); $('coreBar').style.width = Math.min(100, c / m * 100) + '%'; text('coreTxt', String(c)); text('dTxt', `危険度${Math.floor(S.danger)} ${Sim.tier(S)[1]}`); $('dBar').style.width = Math.min(100, S.danger) + '%';
     text('speed', '×' + speed); text('pause', paused ? '再開' : '停止'); $('power').hidden = !S.pend; text('power', `力を得る ${S.pend}`);
   }
-  const lvText = k => D.MON[k] ? `Lv${D.MON[k].lv}/巣` : `Lv${D.OBJ[k].lv}`;
+  let fam = 'goblin';
+  // 特性を短い札で示す
+  const traits = d => [d.range > 2 && '遠距離', d.aoe && '範囲攻撃', d.dot && (d.shot === 'dark' ? '呪詛' : /slime|spider/.test(d.fam) && !/magma/.test(d.desc) && !d.desc.includes('灼') ? '毒' : '炎上'), d.slow && '鈍足付与', d.stun && 'ひるませ', d.leech && '吸血', d.revive && '蘇生', d.regen && '再生', d.aura && `周囲の味方の攻撃+${Math.round(d.aura.atk * 100)}%`, d.heal && '味方を回復', d.call && `${D.MON[d.call.k].name}を${d.call.n}体召喚`, d.split && `倒れると${d.split.n}体に分裂`].filter(Boolean);
+  const lvText = k => D.MON[k] ? `魔王Lv${Sim.needLv(S, k)}` : `Lv${D.OBJ[k].lv}`;
   const digSum = () => { let n = 0, c = 0; for (const i in S.jobs) if (S.jobs[i] === 'dig') { n++; c += Sim.digCost(S, +i); } return n ? `【指示中 ${n}マス ${c}G】` : ''; };
   function cards() {
     const list = tab === 'work' ? WORK.map(([k, n, c, d]) => ({ k, n, d: k === 'look' ? lookText() : d + (k === 'dig' ? digSum() : ''), c: k === 'imp' ? Sim.price(S, k) + 'G' : c, poor: k === 'imp' && S.gold < Sim.price(S, k) }))
-      : Object.entries(tab === 'mon' ? D.MON : D.OBJ).filter(([, d]) => tab === 'mon' ? !d.hide : d.tab === tab).map(([k, d]) => ({ k, n: d.name + (d.cap > 1 ? ` (枠${d.cap})` : ''), c: Sim.price(S, k) + 'G', d: d.desc, lock: !Sim.unlocked(S, k), poor: S.gold < Sim.price(S, k) }));
+      : Object.entries(tab === 'mon' ? D.MON : D.OBJ).filter(([, d]) => tab === 'mon' ? d.fam === fam : d.tab === tab).map(([k, d]) => ({ k, n: d.name + (d.cap > 1 ? ` (枠${d.cap})` : ''), c: Sim.price(S, k) + 'G', d: d.desc, lock: !Sim.unlocked(S, k), poor: S.gold < Sim.price(S, k) }));
     const all = tab === 'mon' ? `<button class="card" data-act="rally">${ic('banner')}<b>${S.units.some(u => u.follow) ? '全軍を持ち場へ戻す' : '全軍を魔王に随伴'}</b><em></em><small>魔王について行き、天然ダンジョンの攻略や出撃に使う。</small></button>` : '';
-    return `<div class="cards" data-t="${tab}">${all}` + list.map(q => `<button class="card${tool === q.k ? ' on' : ''}${q.poor ? ' poor' : ''}" data-tool="${q.k}" ${q.lock ? 'disabled' : ''}>${ic(q.k)}<b>${q.n}</b><em>${q.lock ? lvText(q.k) : q.c}</em><small>${q.d}</small></button>`).join('') + '</div>';
+    const fams = tab === 'mon' ? `<div class="fams" role="tablist" aria-label="魔物の系統">${Object.entries(D.KIN).map(([k, f]) => `<button role="tab" data-fam="${k}" aria-selected="${k === fam}">${ic(f.list[0][0], 30)}<span>${f.name}</span></button>`).join('')}</div>` : '';
+    return fams + `<div class="cards" data-t="${tab}${tab === 'mon' ? fam : ''}">${all}` + list.map(q => `<button class="card${tool === q.k ? ' on' : ''}${q.poor ? ' poor' : ''}" data-tool="${q.k}" ${q.lock ? 'disabled' : ''}>${ic(q.k)}<b>${q.n}</b><em>${q.lock ? lvText(q.k) : q.c}</em><small>${q.d}</small></button>`).join('') + '</div>';
   }
   function situation() {
     const A = Sim.pull(S), R = Sim.rates(S), row = (n, v, m, t) => `<span>${n}</span><i class="bar"><i style="width:${Math.min(100, v / m * 100)}%"></i></i><span>${t}</span>`;
@@ -75,9 +79,9 @@
       const e = S.ents[sel.id]; k = 'door'; n = '入口の門'; s = `<p id="ihp"></p><p>狭いほど一度に入れる人数と来客が減る。閉じれば客は帰り、軍は門を壊しにくる。中の者は閉じ込められる。</p>`;
       const full = e.hp >= Sim.gateMax(e); b = btn('gate', e.closed ? '開く' : '閉鎖する', 'primary') + [1, 2, 3].map(w => btn('width', '幅' + w, '', `data-n="${w}" ${e.w === w ? 'disabled' : ''}`)).join('') + (full && e.lv >= 4 ? '' : btn('fix', full ? `門を強化 ${Sim.gateUp(e)}G` : '門を修理'));
     } else if (u) {
-      const d = D.MON[u.k]; k = u.skin || u.k; n = `${u.lead ? '主・' : ''}${d.name} Lv${u.lv}`; s = `<p id="ihp"></p><p>攻撃${Math.round(u.st.atk)}　防御${u.st.def}　${d.desc}</p>`;
+      const d = D.MON[u.k]; k = u.skin || u.k; n = `${u.lead ? '主・' : ''}${d.name} Lv${u.lv}`; s = `<p id="ihp"></p><p>攻撃${Math.round(u.st.atk)}　防御${u.st.def}　${d.desc}</p>${traits(d).length ? `<p class="tags">${traits(d).map(t => `<span>${t}</span>`).join('')}</p>` : ''}`; if (u.temp) s += `<p>召喚された魔物。まもなく消える。</p>`; else if (u.side === 'mine' && d.up) s += `<p class="evo">${ic(d.up, 40)}<span>次の姿: <b>${D.MON[d.up].name}</b>${D.MON[d.up].cap > d.cap ? ` (枠${D.MON[d.up].cap})` : ''}<br>${u.lv < Sim.evoLv(u) ? `Lv${Sim.evoLv(u)}で進化できる` : 'いま進化できる'}</span></p>`;
       if (u.side === 'wild') { s += `<p>${u.cow ? '<b>弱っている。今なら従えられる。</b>' : '野生の魔物。体力35%以下まで弱らせると隷属させられる。生かしておけば侵入者とも戦う。'}</p>`; if (u.cow) b = btn('tame', `隷属 魔素${Sim.tameCost(u)}`, 'primary') + btn('doom', 'とどめを刺す'); }
-      else b = (u.down ? '' : btn('move', moving ? '移動先をタップ' : '持ち場を変える', 'primary') + btn('follow', u.follow ? '持ち場へ戻す' : '魔王に随伴')) + btn('sell', `解雇 +${Sim.refund(S, { paid: u.paid || 0, born: u.born })}G`);
+      else if (!u.temp) b = (d.up && !u.down && u.lv >= Sim.evoLv(u) ? btn('evolve', `進化 ${Sim.evoCost(u)}G`, 'primary') : '') + (u.down ? '' : btn('move', moving ? '移動先をタップ' : '持ち場を変える', 'primary') + btn('follow', u.follow ? '持ち場へ戻す' : '魔王に随伴')) + btn('sell', `解雇 +${Sim.refund(S, { paid: u.paid || 0, born: u.born })}G`);
     } else {
       const o = S.objs[sel.id], d = D.OBJ[o.k], p = Sim.objPower(o); k = o.k; n = o.k === 'chest' ? D.CHEST.name[o.lv - 1] : d.name; if (d.tab !== 'wild' && o.k !== 'chest') n += ` Lv${o.lv}`;
       s = `<p>${d.dmg ? `威力${Math.round(d.dmg * p * (1 + .18 * Sim.perk(S, 'trap')))}${o.k === 'swamp' ? '/秒' : ''}。` : ''}${d.desc}</p>`; if (o.k === 'door') s += '<p id="ihp"></p>';
@@ -118,13 +122,14 @@
   panel.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || !S) return; const d = b.dataset, i = sel?.id, en = S.ents[i]; touching = false;
     if (d.tab) { tab = d.tab; shut = false; sel = moving = null; if (tab === 'info' || (tab === 'work' ? !['look', 'dig', 'fill'].includes(tool) : (D.MON[tool] ? 'mon' : D.OBJ[tool]?.tab) !== tab)) tool = 'look'; return draw(true); }
+    if (d.fam) { fam = d.fam; if (D.MON[tool]) tool = 'look'; return draw(true); }
     if (d.tool) return pickTool(d.tool);
     const u = sel?.t === 'mon' && S.units.find(q => q.id === i);
     switch (d.act) {
       case 'shut': sel = moving = null; fold(true); break; case 'close': sel = moving = null; draw(); break; case 'move': moving = moving ? null : i; draw(); break;
       case 'follow': u.follow = u.follow ? 0 : 1; draw(); break; case 'rally': { const on = !S.units.some(q => q.follow); Sim.rally(S, on); toast(on ? '全軍が魔王に従う' : '全軍が持ち場へ戻る'); draw(); break; }
       case 'up': act(Sim.upgrade(S, i)); break; case 'sell': act(u ? Sim.sellMon(S, i) : Sim.sellObj(S, i)); break;
-      case 'tame': act(Sim.tame(S, i)); break; case 'doom': act(Sim.doom(S, i)); break; case 'ransom': act(Sim.ransom(S, +d.n)); break; case 'corrupt': act(Sim.corrupt(S, +d.n)); break;
+      case 'tame': act(Sim.tame(S, i)); break; case 'evolve': act(Sim.evolve(S, i)); break; case 'doom': act(Sim.doom(S, i)); break; case 'ransom': act(Sim.ransom(S, +d.n)); break; case 'corrupt': act(Sim.corrupt(S, +d.n)); break;
       case 'ent': sel = { t: 'ent', id: +d.n }; look(S.ents[+d.n].x, 4); draw(); break; case 'gate': act(Sim.setGate(S, en, !en.closed)); break; case 'width': act(Sim.setWidth(S, en, +d.n)); break; case 'fix': act(Sim.fixGate(S, en)); break;
       case 'pol': S.policy = d.k; draw(); break;
     }
@@ -159,7 +164,7 @@
       a => { S = null; if (a === 'cont') { enter(Sim.load(saved)); persist(); } else if (a === 'new') freeWorld(); else title(); });
   }
   function help(back) {
-    open(`<div class="sheet"><h2>遊び方</h2><ul><li><b>時間は流れ続ける。</b>「停止」中も建築と指示はできる。</li><li><b>掘る</b>: なぞった岩をインプが掘る。1マス${D.DIG}G。鉱脈は金、青い結晶は魔素、赤い宝石は大金になる。</li><li><b>来訪者</b>: 殺すほど危険度が上がり、討伐隊、王国軍、英雄が来る。豪華な宝箱と名声は冒険者を呼ぶ。金を貯めこむと盗賊が、平穏なら商人が来る。</li><li><b>魔素</b>: 侵入者が迷宮にいるだけで湧く。すぐ倒さず歩かせるのも手だ。</li><li><b>入口</b>: 門をタップして幅を変えるか閉鎖する。</li><li><b>逃走</b>: 弱った敵は入口へ逃げるか転移する。呪縛陣と封魔柱で防げる。</li><li><b>天然ダンジョン</b>: 魔物を弱らせて隷属させるか、生かしたまま冒険者とぶつけるか。主を従えれば巣が手に入る。</li><li><b>敗北</b>: 玉座の魔王核が壊れると終わり。覇業は4つあり、どの道を目指してもいい。</li><li><b>移動</b>: 左下のスティックで魔王が動く。マウスなら床をクリック。</li><li><b>攻撃</b>: 右下の「攻撃」ボタンで、向いている方向をなぎ払う。押し続けると連続で攻撃する。キーボードはJキー(マウスの方を向く)。</li><li><b>建設パネル</b>: 右上の×で閉じ、「建設」ボタンで開く。</li><li><b>地図</b>: 1本指のドラッグ、2本指、または右上の全体図で動かす。キーボードは矢印/WASDで魔王、1〜5で魔法、スペースで停止。</li></ul><div class="row"><button class="primary" data-a="ok">わかった</button></div></div>`, () => { close(); back?.(); });
+    open(`<div class="sheet"><h2>遊び方</h2><ul><li><b>時間は流れ続ける。</b>「停止」中も建築と指示はできる。</li><li><b>掘る</b>: なぞった岩をインプが掘る。1マス${D.DIG}G。鉱脈は金、青い結晶は魔素、赤い宝石は大金になる。</li><li><b>来訪者</b>: 殺すほど危険度が上がり、討伐隊、王国軍、英雄が来る。豪華な宝箱と名声は冒険者を呼ぶ。金を貯めこむと盗賊が、平穏なら商人が来る。</li><li><b>魔素</b>: 侵入者が迷宮にいるだけで湧く。すぐ倒さず歩かせるのも手だ。</li><li><b>入口</b>: 門をタップして幅を変えるか閉鎖する。</li><li><b>逃走</b>: 弱った敵は入口へ逃げるか転移する。呪縛陣と封魔柱で防げる。</li><li><b>天然ダンジョン</b>: 魔物を弱らせて隷属させるか、生かしたまま冒険者とぶつけるか。主を従えれば巣が手に入る。</li><li><b>魔物の系統</b>: 10系統60種。育てた魔物をタップして「進化」させると、同じ系統の上位種になる。野生にも上位種が混じる。</li><li><b>敗北</b>: 玉座の魔王核が壊れると終わり。覇業は4つあり、どの道を目指してもいい。</li><li><b>移動</b>: 左下のスティックで魔王が動く。マウスなら床をクリック。</li><li><b>攻撃</b>: 右下の「攻撃」ボタンで、向いている方向をなぎ払う。押し続けると連続で攻撃する。キーボードはJキー(マウスの方を向く)。</li><li><b>建設パネル</b>: 右上の×で閉じ、「建設」ボタンで開く。</li><li><b>地図</b>: 1本指のドラッグ、2本指、または右上の全体図で動かす。キーボードは矢印/WASDで魔王、1〜5で魔法、スペースで停止。</li></ul><div class="row"><button class="primary" data-a="ok">わかった</button></div></div>`, () => { close(); back?.(); });
   }
   function menu() {
     if (!S) return; persist();
@@ -284,6 +289,7 @@
       case 'fill': case 'place': spark(e.x, e.y, 8, '#e9dfc9'); snd('place', e); break; case 'gate': spark(e.x, e.y, 14, '#c9ced1'); Sound.play('gate'); break;
       case 'up': case 'mlevel': ring(e.x, e.y, .7, '#ffd24a'); if (e.t === 'mlevel') pop(e.x, e.y, 'Lv UP', '#ffd24a', 1); snd('up', e); break;
       case 'tame': ring(e.x, e.y, 1.4, '#d8202a', .8, 1); spark(e.x, e.y, 24, '#ff5a3c'); pop(e.x, e.y, '隷属', '#ff9a7a', 1); Sound.play('level'); break; case 'cow': pop(e.x, e.y - .2, '弱った', '#ffd24a', 1); break;
+      case 'evolve': ring(e.x, e.y, 1.6, '#ffd24a', .9, 1); spark(e.x, e.y, 30, '#ffe9a0', 3); pop(e.x, e.y - .3, '進化', '#ffd24a', 1); Sound.play('level'); break; case 'call': ring(e.x, e.y, 1.1, '#b98ad8', .6, 1); snd('up', e); break;
       case 'found': banner('天然ダンジョンを発見'); ring(e.x, e.y, 5, '#ffd24a', 1.2); Sound.play('level'); break;
       case 'gold': pop(e.x, e.y, `+${e.n}G`, '#ffd24a', 1); snd('gold', e); break; case 'pop': pop(e.x, e.y, e.m, '#cfe9ee', 1); break;
       case 'level': ring(e.x, e.y, 1.6, '#ff5a3c', .8); if (e.king) { pop(e.x, e.y - .5, '魔王 Lv UP', '#ff9a7a', 1); toast('魔王の力が増した。上の「力を得る」から選ぼう'); } Sound.play('level'); break;
@@ -311,6 +317,7 @@
   }
   function flushDirty() { if (!S.dirty.length) return; for (const i of S.dirty) { const x = i % W, y = i / W | 0; for (let b = y - 3; b <= y + 3; b += 3) for (let a = x - 3; a <= x + 3; a += 3) { const c = chunks.get((a / CN | 0) + ',' + (b / CN | 0)); if (c) c.stale = true; } } S.dirty.length = 0; miniStale = true; }
   function bar(x, y, w, f, col) { g.fillStyle = '#1a0d12'; g.fillRect(x - w / 2 - .03, y - .03, w + .06, .13); g.fillStyle = col; g.fillRect(x - w / 2, y, w * Math.max(0, f), .07); }
+  const ORB = { ice: ['#7ee0ea', '#ffffff'], dark: ['#a05ad8', '#f0d8ff'], web: ['#e9e4ea', '#ffffff'], spirit: ['#8fe39a', '#ffffff'] };
   const GROUND = { spike: 1, swamp: 1, chain: 1, flame: 1 };
   // 近い順に3つまで、まだ見ぬ天然ダンジョンの気配を示す
   const hints = () => S.lairs.filter(l => l.state === 'hidden' && (!S.tut || l.id === 0)).sort((a, b) => Math.hypot(a.x - 48, a.y - 14) - Math.hypot(b.x - 48, b.y - 14)).slice(0, 3);
@@ -332,12 +339,13 @@
     for (const e of S.ents) if (e.known && vis(e.x, 2)) list.push([2.1, () => { const m = Sim.gateMax(e); Art.gate(g, e.x, Sim.GATE, e, e.hp / m); if (e.hp < m) bar(e.x, 1, 2, e.hp / m, '#c9ced1'); }]);
     const [tx, ty] = D.THRONE; if (vis(tx, ty)) list.push([ty + .1, () => Art.throne(g, tx, ty, 1.15, now, S.core / Sim.coreMax(S))]);
     const U = (k, u, col, at = lerp(u)) => { if (!vis(u.x, u.y)) return; list.push([at.y, () => {
-      const x = at.x, y = at.y, a = Math.max(0, 1 - (rt - (u.atkT ?? -9)) / .22), hit = rt - (u.hit ?? -9) < .09, big = D.HERO[k]?.boss || k === 'dragon' || k === 'king' || u.lead;
+      const x = at.x, y = at.y, a = Math.max(0, 1 - (rt - (u.atkT ?? -9)) / .22), hit = rt - (u.hit ?? -9) < .09, big = D.HERO[k]?.boss || D.MON[k]?.cap > 1 || k === 'king' || u.lead;
       if (u.side === 'wild') { g.fillStyle = u.cow ? '#ffd24a66' : '#ff5a3c30'; g.beginPath(); g.ellipse(x, y + .3, .42, .16, 0, 0, 7); g.fill(); }
       if (u.follow) { g.strokeStyle = '#d8202a'; g.lineWidth = .05; g.beginPath(); g.ellipse(x, y + .3, .38, .14, 0, 0, 7); g.stroke(); }
       Art.unit(g, k, x, y - .08, (u.temp ? .8 : .92) * (hit ? 1.07 : 1), { t: now + (u.id || 0) * .37, moving: rt - (u.mv ?? -9) < .1, atk: a, face: u.face, rage: u.rage, lead: u.lead, alpha: u.rise || u.temp || u.tele ? .75 : 1 }); g.globalAlpha = 1;
       const top = big ? .98 : .62; if (u.hp < u.max - 1) bar(x, y - top, big ? 1.1 : .62, u.hp / u.max, col);
       if (u.stun > 0) { g.strokeStyle = '#ffd24a'; g.lineWidth = .05; g.beginPath(); g.ellipse(x, y - top + .16, .22, .07, 0, now * 6, now * 6 + 4.5); g.stroke(); }
+      if (u.dot || u.slow > .35) { const col = u.dot ? (Math.sin(now * 9) > 0 ? '#ff9a3d' : '#c9f06a') : '#9fe2ee'; g.fillStyle = col; for (let i = 0; i < 3; i++) { const q = (now * 1.3 + i / 3) % 1; g.globalAlpha = 1 - q; g.beginPath(); g.arc(x + (i - 1) * .16, y + .1 - q * .5, .045, 0, 7); g.fill(); } g.globalAlpha = 1; }
       if (u.tele > 0) { g.strokeStyle = '#7ee0ea'; g.lineWidth = .06; g.beginPath(); g.ellipse(x, y + .32, .5, .2, 0, 0, 6.28 * (1 - u.tele / 2.3)); g.stroke(); }
       if (u.cow) { const q = Math.sin(now * 6) * .06; g.fillStyle = '#ffd24a'; g.strokeStyle = '#1a0d12'; g.lineWidth = .05; g.beginPath(); g.moveTo(x - .16, y - top - .42 + q); g.lineTo(x + .16, y - top - .42 + q); g.lineTo(x, y - top - .16 + q); g.closePath(); g.stroke(); g.fill(); }
       if (u.loot) Art.obj(g, 'chest', x - .2, y + .1, .32, {});
@@ -345,7 +353,7 @@
     for (const u of S.imps) U('imp', { ...u, hp: 1, max: 1 }, '', lerp(u)); for (const u of S.units) if (!u.down && S.seen[Sim.cell(u)]) U(u.skin || u.k, u, u.side === 'wild' ? '#ff9a3d' : '#6fce6a'); for (const f of S.foes) U(f.k, f, '#ff6a50'); if (!S.king.dead) U('king', S.king, '#ffd24a');
     if (!S.king.dead && S.king.ax != null) { const p = lerp(S.king), a = Math.atan2(S.king.ay, S.king.ax), c = Math.cos(a), s = Math.sin(a), X = p.x + c * .72, Y = p.y + .22 + s * .55; g.fillStyle = '#ffd24a'; g.strokeStyle = '#1a0d12'; g.lineWidth = .05; g.beginPath(); g.moveTo(X + c * .17, Y + s * .17); g.lineTo(X - s * .14, Y + c * .14); g.lineTo(X + s * .14, Y - c * .14); g.closePath(); g.stroke(); g.fill(); } // 攻撃の向き
     list.sort((a, b) => a[0] - b[0]); for (const l of list) l[1]();
-    for (const s of S.shots) { const p = lerp(s); if (s.k === 'archer') { const a = Math.atan2(s.v.y - p.y, s.v.x - p.x); g.save(); g.translate(p.x, p.y - .1); g.rotate(a); g.fillStyle = '#f4ead5'; g.fillRect(-.22, -.02, .4, .045); g.restore(); } else Art.flame(g, p.x, p.y, s.k === 'dragon' ? 1.4 : .8, now); }
+    for (const s of S.shots) { const p = lerp(s); if (s.k === 'archer' || s.shot === 'arrow') { const a = Math.atan2(s.v.y - p.y, s.v.x - p.x); g.save(); g.translate(p.x, p.y - .1); g.rotate(a); g.fillStyle = '#f4ead5'; g.fillRect(-.22, -.02, .4, .045); g.restore(); } else if (ORB[s.shot]) { const [a, b] = ORB[s.shot]; g.fillStyle = a + '70'; g.beginPath(); g.arc(p.x, p.y - .1, .2, 0, 7); g.fill(); g.fillStyle = a; g.strokeStyle = '#1a0d12'; g.lineWidth = .035; g.beginPath(); g.arc(p.x, p.y - .1, .12, 0, 7); g.fill(); g.stroke(); g.fillStyle = b; g.beginPath(); g.arc(p.x - .03, p.y - .13, .05, 0, 7); g.fill(); } else Art.flame(g, p.x, p.y, s.shot === 'breath' ? 1.4 : .8, now); }
     // 選択・照準
     const boxAt = (x, y, col) => { g.strokeStyle = col; g.lineWidth = .08; g.strokeRect(x - .46, y - .46, .92, .92); };
     if (sel?.t === 'mon') { const u = S.units.find(q => q.id === sel.id); if (u && !u.down) { const p = lerp(u); boxAt(p.x, p.y, '#fff'); if (u.side === 'mine') { g.setLineDash([.15, .12]); boxAt(u.home % W, u.home / W | 0, '#ffffff90'); g.setLineDash([]); } } }

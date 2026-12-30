@@ -42,14 +42,14 @@ const Sim = (() => {
       S.objs[at(lx, ly)] = { k: 'den', lv: 1, paid: 0, lair: L.id };
       const f = localFloor(tiles, at(lx, ly), l.maze ? 18 : 6).filter(i => i !== at(lx, ly)); L.spots = f.length;
       S.objs[f[f.length - 1]] = { k: 'cache', lv: 1, paid: 0, gold: l.loot, mana: 15 + l.lv * 8 };
-      for (let n = 0; n < l.n; n++) addUnit(S, l.k, 'wild', n ? f[ri(0, f.length - 2)] : f[0], { lv: l.lv + (n ? 0 : 2), lair: L.id, lead: n ? 0 : 1 });
+      for (let n = 0; n < l.n; n++) addUnit(S, n ? breed(l.k, L.id, r) : l.boss, 'wild', n ? f[ri(0, f.length - 2)] : f[0], { lv: l.lv + (n ? 0 : 2), lair: L.id, lead: n ? 0 : 1 });
     }
     // 小洞窟: 秘宝・はぐれ魔物・遺構
     for (let n = 0, g = 0; n < 13 && g < 300; g++) {
       const x = ri(5, W - 6), y = ri(9, H - 6); if (S.lairs.some(l => Math.hypot(l.x - x, l.y - y) < l.r + 6) || (Math.abs(x - tx) < 7 && y < ty + 6)) continue;
       cave(x, y, 2); put(x, y, T.FLOOR); const i = at(x, y), f = localFloor(tiles, i, 3), dp = y / H; n++;
       const o = n % 3; S.objs[i] = o === 0 ? { k: r() < .5 ? 'spring' : 'altar', lv: 1, paid: 0 } : { k: 'cache', lv: 1, paid: 0, gold: Math.round(50 + dp * 260), mana: 20 };
-      if (o < 2 && f.length > 1) addUnit(S, pick2(r, dp < .35 ? ['slime', 'goblin', 'bat'] : dp < .65 ? ['skeleton', 'orc', 'bat'] : ['orc', 'warlock', 'minotaur']), 'wild', f[1], { lv: 1 + Math.round(dp * 5) });
+      if (o < 2 && f.length > 1) addUnit(S, breed(pick2(r, dp < .35 ? ['slime', 'goblin', 'bat', 'wolf', 'spider'] : dp < .65 ? ['skeleton', 'orc', 'wolf', 'spider'] : ['orc', 'warlock', 'minotaur', 'spider', 'wolf']), dp * 7, r), 'wild', f[1], { lv: 1 + Math.round(dp * 5) });
     }
     const pre = [];
     mouth(tx, true); for (let y = 3; y < ty; y++) pre.push(at(tx, y)); for (let y = ty - 2; y <= ty + 1; y++) for (let x = tx - 2; x <= tx + 2; x++) pre.push(at(x, y));
@@ -62,6 +62,8 @@ const Sim = (() => {
     if (tut) { for (let y = 8; y < 21; y++) for (let x = 27; x < tx; x++) if (tiles[at(x, y)] === T.BED) tiles[at(x, y)] = T.ROCK; S.tut = { n: 0, t: 0, base: 0 }; } // 最初の巣まで必ず掘り進められる
     say(S, '魔王の間が目覚めた。まだ誰もこの地を知らない'); return S;
   }
+  // 系統の中から個体を選ぶ。deep(0〜8)が大きいほど上位種が混じる
+  function breed(k, deep, r = Math.random) { const l = D.KIN[D.MON[k]?.fam || k].list, lo = Math.max(0, (D.MON[k]?.rank || 1) - (D.MON[k]?.fam === 'dragon' ? 3 : 1)), q = r(); return l[Math.min(l.length - 1, lo + (q < .07 + deep * .02 ? 2 : q < .25 + deep * .05 ? 1 : 0))][0]; }
   const pick2 = (r, a) => a[Math.floor(r() * a.length)];
   function localFloor(tiles, c, R) { const q = [c], d = new Map([[c, 0]]); for (let h = 0; h < q.length; h++) { const { x, y } = pos(q[h]); if (d.get(q[h]) >= R) continue; for (const [a, b] of N4) { const n = at(x + a, y + b); if (inb(x + a, y + b) && tiles[n] === T.FLOOR && !d.has(n)) { d.set(n, d.get(q[h]) + 1); q.push(n); } } } return q; }
   function init(S) {
@@ -91,7 +93,9 @@ const Sim = (() => {
   const digCost = (S, i) => D.DIG, isOre = t => t === T.GOLD || t === T.GEM; // 金になる鉱石は、採れた金から費用を払える
   const price = (S, k) => k === 'imp' ? Math.round(D.IMP * (1 + .4 * (S.imps.length - 3))) : D.MON[k] ? Math.round(D.MON[k].cost * (1 + .06 * mine(S).filter(m => m.k === k).length)) : Math.round(D.OBJ[k].cost * (1 + (k === 'nest' ? .15 : .05) * count(S, k)));
   const owned = S => S.lairs.filter(l => l.state === 'owned');
-  const unlocked = (S, k) => D.MON[k] ? !D.MON[k].hide && (S.king.lv >= D.MON[k].lv || owned(S).some(l => l.k === k)) : S.king.lv >= D.OBJ[k].lv;
+  // 巣を支配した系統は、その巣の種まですぐに、上位種も4Lv早く雇える
+  const needLv = (S, k) => { const d = D.MON[k], l = owned(S).find(l => D.MON[l.k].fam === d.fam); return !l ? d.lv : d.rank <= D.MON[l.k].rank ? 1 : d.lv - 4; };
+  const unlocked = (S, k) => D.MON[k] ? !D.MON[k].hide && S.king.lv >= needLv(S, k) : S.king.lv >= D.OBJ[k].lv;
   const cap = S => Math.min(60, objs(S, 'nest').reduce((n, o) => n + 1 + 2 * o.lv, 5 + 2 * perk(S, 'cap') + 3 * owned(S).length));
   const capUsed = S => mine(S).reduce((n, m) => n + D.MON[m.k].cap, 0);
   const coreMax = S => 500 + 120 * perk(S, 'core');
@@ -105,8 +109,8 @@ const Sim = (() => {
     let n = Math.min(60, S.fame * .3); for (const o of objs(S, 'chest')) n += D.CHEST.pull[o.lv - 1]; for (const l of S.lairs) if (l.state === 'wild') n += 8; return n;
   }
   const monStat = (S, m) => {
-    const b = D.MON[m.k], g = (1 + .2 * (m.lv - 1)) * (m.lead ? 1.5 : 1), my = m.side === 'mine';
-    return { ...b, hp: Math.round(b.hp * g * (my ? 1 + .15 * perk(S, 'mhp') : 1)), atk: b.atk * (1 + .2 * (m.lv - 1)) * (m.lead ? 1.2 : 1) * (my ? 1 + .12 * perk(S, 'matk') : .8) };
+    const b = D.MON[m.k], ld = m.lead ? (b.rank > 1 ? 1.1 : 1.5) : 1, g = (1 + .2 * (m.lv - 1)) * ld, my = m.side === 'mine';
+    return { ...b, hp: Math.round(b.hp * g * (my ? 1 + .15 * perk(S, 'mhp') : 1)), atk: b.atk * (1 + .2 * (m.lv - 1)) * (ld > 1.1 ? 1.2 : 1) * (my ? 1 + .12 * perk(S, 'matk') : .8) };
   };
   const kingStat = S => { const b = D.KING, g = 1 + .1 * (S.king.lv - 1), q = 1 + .12 * perk(S, 'kspd'); return { ...b, hp: Math.round(b.hp * g * (1 + .25 * perk(S, 'khp'))), atk: b.atk * g * (1 + .3 * perk(S, 'katk')), spd: b.spd * q, rate: b.rate / q }; };
   const foeStat = (S, f) => { const b = D.HERO[f.k], df = D.DIFF[S.diff], g = 1 + f.lv * .016; return { ...b, hp: Math.round(b.hp * df.hp * g), atk: b.atk * df.atk * (1 + f.lv * .009) * (f.rage ? 1.35 : 1) }; };
@@ -210,7 +214,7 @@ const Sim = (() => {
   }
   function addUnit(S, k, side, i, o = {}) { const u = { id: S.uid++, k, side, lv: 1, xp: 0, ...pos(i), home: i, cd: 0, face: 1, down: 0, ...o }; u.st = monStat(S, u); u.hp = u.max = u.st.hp; S.units.push(u); return u; }
   function place(S, k, i) {
-    if (!unlocked(S, k)) return D.MON[k] ? `魔王Lv${D.MON[k].lv}か、巣の支配で解放` : `魔王Lv${D.OBJ[k].lv}で解放`;
+    if (!unlocked(S, k)) return D.MON[k] ? `魔王Lv${needLv(S, k)}で解放。下位種の進化でも手に入る` : `魔王Lv${D.OBJ[k].lv}で解放`;
     const d = D.MON[k] || D.OBJ[k], c = price(S, k); let e = spotErr(S, i); if (e) return e;
     if (D.MON[k] && capUsed(S) + d.cap > cap(S)) return '魔物枠が足りない。巣穴を増やそう';
     if (e = pay(S, c)) return e;
@@ -222,9 +226,16 @@ const Sim = (() => {
   function upgrade(S, i) { const o = S.objs[i]; if (!o || o.lv >= 3 || D.OBJ[o.k].tab === 'wild') return 'これ以上強化できない'; const c = upCost(o), e = pay(S, c); if (e) return e; o.lv++; o.paid += c; if (o.k === 'door') o.hp = D.OBJ.door.hp * objPower(o); if (o.k === 'chest') o.loot = D.CHEST.loot[o.lv - 1]; emit(S, 'up', pos(i)); return null; }
   function sellObj(S, i) { const o = S.objs[i]; if (!o || D.OBJ[o.k].tab === 'wild') return '売れない'; if (o.k === 'prison' && S.prisoners.length > jail(S) - 3 * o.lv) return '先に捕虜をどうにかしよう'; const g = refund(S, o); delete S.objs[i]; changed(S); S.gold += g; emit(S, 'gold', { ...pos(i), n: g }); return null; }
   function sellMon(S, id) { const m = S.units.find(u => u.id === id); if (!m || m.side !== 'mine') return 'もういない'; const g = refund(S, { paid: m.paid || 0, born: m.born }); S.units = S.units.filter(u => u !== m); S.gold += g; emit(S, 'gold', { x: m.x, y: m.y, n: g }); return null; }
+  // 進化: 育った魔物を同じ系統のひとつ上の種へ
+  const evoLv = u => 2 + D.MON[u.k].rank, evoCost = u => Math.round((D.MON[D.MON[u.k].up].cost - D.MON[u.k].cost) * .85);
+  function evolve(S, id) {
+    const u = S.units.find(q => q.id === id && q.side === 'mine' && !q.temp), k = u && D.MON[u.k].up; if (!k) return 'これ以上は進化しない'; if (u.down) return '蘇生を待とう'; if (u.lv < evoLv(u)) return `Lv${evoLv(u)}になると進化できる`;
+    if (capUsed(S) + D.MON[k].cap - D.MON[u.k].cap > cap(S)) return '魔物枠が足りない。巣穴を増やそう'; const c = evoCost(u), e = pay(S, c); if (e) return e;
+    const was = D.MON[u.k].name; u.k = k; u.lv = Math.max(1, u.lv - 3); u.xp = 0; u.paid = (u.paid || 0) + c; u.st = monStat(S, u); u.hp = u.max = u.st.hp; S.stats.evolved = (S.stats.evolved || 0) + 1; emit(S, 'evolve', { x: u.x, y: u.y }); say(S, `${was}が${D.MON[k].name}に進化した`); return null;
+  }
   function rally(S, on) { for (const u of mine(S)) { u.follow = on ? 1 : 0; u.tgt = null; } }
   // 弱った野生の魔物を従える。主を従えると巣ごと手に入る。
-  const tameCost = u => Math.round((14 + 10 * D.MON[u.k].cap + 3 * u.lv) * (u.lead ? 1.6 : 1));
+  const tameCost = u => Math.round((14 + 10 * D.MON[u.k].cap + 3 * u.lv + 5 * (D.MON[u.k].rank - 1)) * (u.lead ? 1.5 : 1));
   function tame(S, id) {
     const u = S.units.find(q => q.id === id && q.side === 'wild'); if (!u) return 'もういない'; if (!u.cow) return 'まず弱らせよう(体力35%以下)';
     if (!u.lead && capUsed(S) + D.MON[u.k].cap > cap(S)) return '魔物枠が足りない。巣穴を増やそう'; const c = tameCost(u); if (S.mana < c) return '魔素が足りない'; S.mana -= c;
@@ -273,7 +284,7 @@ const Sim = (() => {
     trade: S => { if (send(S, '旅の商人', ['merchant'], 'trade')) say(S, '旅の商人が訪れた。玉座まで無事に着けば商いができる'); },
     wander: S => { // はぐれ魔物: 迷宮のどこかに現れる
       const f = field(S, THR, 'm'), c = []; for (let i = W * 4; i < N; i++) if (f[i] < INF && f[i] > 7 && !S.objs[i] && !monAt(S, i)) c.push(i); if (!c.length || S.units.filter(u => u.side === 'wild' && u.lair == null).length > 14) return;
-      const L = power(S), k = pick(L < 15 ? ['slime', 'goblin'] : L < 40 ? ['goblin', 'bat', 'skeleton'] : ['orc', 'warlock', 'skeleton', 'bat']), u = addUnit(S, k, 'wild', pick(c), { lv: 1 + Math.round(L / 20) }); say(S, `はぐれ${D.MON[k].name}が迷宮に住み着いた`); emit(S, 'rise', { x: u.x, y: u.y }); },
+      const L = power(S), k = breed(pick(L < 15 ? ['slime', 'goblin', 'wolf'] : L < 40 ? ['goblin', 'bat', 'skeleton', 'wolf', 'spider'] : ['orc', 'warlock', 'skeleton', 'bat', 'spider', 'minotaur']), L / 10), u = addUnit(S, k, 'wild', pick(c), { lv: 1 + Math.round(L / 20) }); say(S, `はぐれ${D.MON[k].name}が迷宮に住み着いた`); emit(S, 'rise', { x: u.x, y: u.y }); },
   };
   function stepArrivals(S, dt) {
     if (!S.tut) stepRumors(S, dt); stepEntry(S, dt);
@@ -361,26 +372,39 @@ const Sim = (() => {
     return true;
   }
   function hurt(S, u, raw, src, pierce) {
-    if (u.hp <= 0) return; const def = u.king ? D.KING.def : u.st.def, n = Math.max(raw * .25, raw - (pierce ? 0 : def)), my = src?.king || src?.side === 'mine';
-    if (u.side === 'wild' && my && u.hp - n < u.max * .35 && !u.doom) { u.hp = Math.max(1, Math.min(u.hp, u.max * .3)); if (!u.cow) { u.cow = 16; u.tgt = null; emit(S, 'cow', { x: u.x, y: u.y }); if (!S.stats.cowed) { S.stats.cowed = 1; say(S, '魔物が弱った。タップして「隷属」させよう', 1); } } u.hit = S.t; return; }
+    if (u.hp <= 0) return; const def = u.king ? D.KING.def : u.st.def, n = Math.max(raw * .25, raw - (pierce ? 0 : def)), my = src?.king || src?.side === 'mine' || (pierce === 2 && u.dot?.my);
+    if (u.side === 'wild' && my && !u.temp && u.hp - n < u.max * .35 && !u.doom) { u.hp = Math.max(1, Math.min(u.hp, u.max * .3)); if (!u.cow) { u.cow = 16; u.tgt = null; emit(S, 'cow', { x: u.x, y: u.y }); if (!S.stats.cowed) { S.stats.cowed = 1; say(S, '魔物が弱った。タップして「隷属」させよう', 1); } } u.hit = S.t; return; }
     u.hp -= n; u.hit = S.t; if (u.busy) u.busy = 0; if (n >= 1) emit(S, 'dmg', { x: u.x, y: u.y, n: Math.round(n), foe: !!u.hero || u.side === 'wild' });
     if (src?.king && perk(S, 'leech')) src.hp = Math.min(src.max, src.hp + n * .12 * perk(S, 'leech'));
-    if (src?.k === 'bat') src.hp = Math.min(src.max, src.hp + n * .35);
+    if (src?.st?.leech) src.hp = Math.min(src.max, src.hp + n * src.st.leech);
     if (u.hero && u.k === 'brave' && !u.rage && u.hp > 0 && u.hp < u.max / 2) { u.rage = 1; u.hp += u.max * .2; u.st = foeStat(S, u); emit(S, 'rage', { x: u.x, y: u.y }); }
-    if (u.hp > 0) return;
+    if (u.hp > 0) { if (src?.side && pierce !== 2 && !u.king) afflict(S, u, src); return; }
     if (u.hero) return fall(S, u, src);
     if (u.king) { u.hp = 0; u.dead = 15; u.dest = null; u.inp = null; emit(S, 'kingdown', { x: u.x, y: u.y }); return; }
-    if (u.k === 'skeleton' && !u.temp && !u.risen) { u.risen = 1; u.hp = u.max * .5; u.rise = 1.2; emit(S, 'rise', { x: u.x, y: u.y }); return; }
-    emit(S, 'mondown', { x: u.x, y: u.y });
+    if (u.st.revive && !u.temp && !u.risen) { u.risen = 1; u.hp = u.max * u.st.revive; u.dot = null; u.rise = 1.2; emit(S, 'rise', { x: u.x, y: u.y }); return; }
+    emit(S, 'mondown', { x: u.x, y: u.y }); u.dot = null; const sp = u.st.split; if (sp && !u.temp) for (let n = 0; n < sp.n; n++) spawn(S, u, sp.k, 14, n);
     if (u.side === 'mine' && !u.temp) { u.down = 40; u.tgt = null; u.risen = 0; return; }
-    u.gone = 1; if (u.side === 'wild' && my) { const g = Math.round(D.MON[u.k].cost * .3); S.gold += g; emit(S, 'gold', { x: u.x, y: u.y, n: g }); kingXp(S, 3 + u.lv * 2); }
+    u.gone = 1; if (u.side === 'wild' && my && !u.temp) { const g = Math.round(D.MON[u.k].cost * .3); S.gold += g; emit(S, 'gold', { x: u.x, y: u.y, n: g }); kingXp(S, 3 + u.lv * 2); }
     if (u.lead) { const l = S.lairs[u.lair]; if (my) takeLair(S, l); else if (l.state === 'wild') say(S, `「${l.name}」の主が侵入者に討たれた`); }
   }
+  function afflict(S, v, src) { // 魔物の攻撃に付く毒・炎・氷・糸など
+    const t = src.st, b = v.st.boss ? .4 : 1; if (t.dot && !(v.dot && v.dot.d > t.dot[0] * (1 + .1 * (src.lv - 1)))) v.dot = { d: t.dot[0] * (1 + .1 * (src.lv - 1)), t: t.dot[1], n: v.dot?.n ?? .5, my: src.side === 'mine' ? 1 : 0 };
+    if (t.slow && !v.st.trade) v.slow = Math.max(v.slow || 0, t.slow * b); if (t.stun && Math.random() < t.stun[0] * b) stun(S, v, t.stun[1] * b);
+  }
+  function ache(S, v, dt) { const d = v.dot; if (!d || v.gone || v.hp <= 0) return; d.t -= dt; if ((d.n -= dt) <= 0) { d.n = .5; hurt(S, v, d.d * .5, null, 2); } if (v.dot && d.t <= 0) v.dot = null; }
+  function spawn(S, u, k, t, n) { const q = addUnit(S, k, u.side, cell(u), { temp: t, by: u.id, lv: Math.max(1, u.lv - 1), cd: n * .15 }); q.x = u.x; q.y = u.y; q.follow = u.follow; q.home = u.home; }
+  function powers(S, u, dt) { // 指揮官や術者の特技
+    const t = u.st; if (t.regen) u.hp = Math.min(u.max, u.hp + u.max * t.regen * dt);
+    if (t.heal && (u.hcd = (u.hcd || 0) - dt) <= 0) { const w = S.units.filter(q => q.side === u.side && !q.down && !q.cow && q.hp > 0 && q.hp < q.max * .9 && dist(q, u) <= t.heal.r); if (u.side === 'mine' && !S.king.dead && S.king.hp < S.king.max * .9 && dist(S.king, u) <= t.heal.r) w.push(S.king); u.hcd = w.length ? t.heal.cd : .5; if (w.length) u.atkT = S.t; for (const q of w) { const n = t.heal.n * (1 + .15 * (u.lv - 1)); q.hp = Math.min(q.max, q.hp + n); emit(S, 'heal', { x: q.x, y: q.y, n: Math.round(n) }); } }
+    if (t.call && !u.temp) { u.scd = Math.max(0, (u.scd ?? 2) - dt); if (u.tgt && !u.scd && S.units.length < 150) { u.scd = t.call.cd; const n = t.call.n - S.units.filter(q => q.by === u.id && !q.gone).length; for (let i = 0; i < n; i++) spawn(S, u, t.call.k, t.call.t, i); if (n > 0) emit(S, 'call', { x: u.x, y: u.y }); } }
+  }
+  const auraOf = (S, u) => { let b = 0; for (const q of S.units) if (q.st.aura && q.side === u.side && !q.down && !q.cow && q.hp > 0 && q.st.aura.atk > b && dist(q, u) <= q.st.aura.r) b = q.st.aura.atk; return b; };
   function kingXp(S, n) { const k = S.king; k.xp += n; while (k.xp >= xpNeed(k.lv)) { k.xp -= xpNeed(k.lv); k.lv++; S.pend++; k.hp = Math.min(k.hp + 40, kingStat(S).hp); emit(S, 'level', { x: k.x, y: k.y, king: 1 }); } }
   function fall(S, u, src) { // 侵入者が倒れた
     const h = D.HERO[u.k], g = Math.round(h.gold * (1 + u.lv * .008) * (1 + .2 * perk(S, 'gold'))) + u.loot, G = S.grps[u.g], byWild = src?.side === 'wild';
     u.gone = 1; if (G) G.dead++; const cagey = S.policy === 'capture' && !byWild && !h.boss && S.prisoners.length < jail(S);
     S.gold += byWild ? u.loot : g; kingXp(S, byWild ? h.xp * .4 : h.xp); if (src?.side === 'mine') gainXp(S, src, h.xp);
+    if (!byWild) for (const q of S.units) if (q !== src && q.side === 'mine' && !q.down && !q.cow && dist(q, u) < 4) gainXp(S, q, h.xp * .5); // 近くで戦った仲間にも経験が入る
     const heat = Math.min(7, h.xp * .17) * (h.trade ? 4 : u.role === 'core' ? .35 : 1) * (1 - S.danger / 170);
     if (cagey) { S.prisoners.push({ k: u.k, lv: u.lv }); S.stats.captured++; S.danger += heat * .4; emit(S, 'jail', { x: u.x, y: u.y, g }); }
     else { S.stats.kills++; S.danger += heat; S.fame += .2; if (count(S, 'grave') && ++S.corpses >= 5) { S.corpses = 0; const i = +Object.keys(S.objs).find(i => S.objs[i].k === 'grave'), f = localFloor(S.tiles, i, 4).find(q => !spotErr(S, q)); if (f != null && capUsed(S) < cap(S)) { addUnit(S, 'skeleton', 'mine', f, { paid: 30 }); emit(S, 'rise', pos(f)); say(S, '墓地から骸骨兵が起き上がった'); } } emit(S, 'kill', { x: u.x, y: u.y, g: byWild ? u.loot : g, boss: h.boss, k: u.k }); }
@@ -407,7 +431,8 @@ const Sim = (() => {
     for (const k in S.cds) S.cds[k] = Math.max(0, S.cds[k] - dt);
     stepArrivals(S, dt); for (const u of S.imps) stepImp(S, u, dt); stepObjs(S, dt); stepLairs(S, dt); stepKing(S, dt);
     const sides = { foes: S.foes.filter(f => !f.gone && f.hp > 0), mine: S.units.filter(u => u.side === 'mine' && !u.down && u.hp > 0 && !u.rise), wild: S.units.filter(u => u.side === 'wild' && u.hp > 0 && !u.rise) }; if (!S.king.dead) sides.mine.push(S.king);
-    for (const u of S.units) stepMon(S, u, dt, sides);
+    for (const u of S.units) if (u.dot) ache(S, u, dt); for (const u of S.foes) if (u.dot) ache(S, u, dt);
+    for (const u of S.units.slice()) stepMon(S, u, dt, sides);
     for (const f of S.foes) if (!f.gone && f.hp > 0) { stepFoe(S, f, dt, sides); if (S.over) return; }
     if (S.shots.length) { for (const s of S.shots) { const d = dist(s, s.v), m = 9 * dt; if (d > m) { s.x += (s.v.x - s.x) / d * m; s.y += (s.v.y - s.y) / d * m; continue; } s.done = 1; emit(S, 'boom', { x: s.v.x, y: s.v.y, r: s.aoe }); if (s.aoe) { for (const w of s.foes) if (dist(w, s.v) <= s.aoe) hurt(S, w, s.atk, s.src); } else hurt(S, s.v, s.atk, s.src); } S.shots = S.shots.filter(s => !s.done); }
     if (S.foes.some(f => f.gone)) { S.foes = S.foes.filter(f => !f.gone); for (const g in S.grps) if (!S.foes.some(f => f.g == g) && !S.wait.some(q => q.g == g)) delete S.grps[g]; }
@@ -437,8 +462,8 @@ const Sim = (() => {
   function stepLairs(S, dt) {
     for (const l of S.lairs) {
       if (l.state === 'hidden') continue; l.t += dt;
-      if (l.state === 'wild' && l.t > 55) { l.t = 0; const w = S.units.filter(u => u.side === 'wild' && u.lair === l.id); if (w.length < l.n) { const lead = !w.some(u => u.lead); addUnit(S, l.k, 'wild', at(l.x, l.y), { lv: l.lv + (lead ? 2 : 0), lair: l.id, lead: lead ? 1 : 0 }); } }
-      if (l.state === 'owned' && l.t > 130 + 60 * D.MON[l.k].cap) { l.t = 0; const f = localFloor(S.tiles, at(l.x, l.y), 5).find(i => !spotErr(S, i)); if (f != null && capUsed(S) + D.MON[l.k].cap <= cap(S)) { addUnit(S, l.k, 'mine', f, { paid: 10, lv: 1 + (l.lv > 3 ? 1 : 0) }); say(S, `「${l.name}」で${D.MON[l.k].name}が生まれた`); } }
+      if (l.state === 'wild' && l.t > 55) { l.t = 0; const w = S.units.filter(u => u.side === 'wild' && u.lair === l.id); if (w.length < l.n) { const lead = !w.some(u => u.lead); addUnit(S, lead ? D.LAIR[l.id].boss : breed(l.k, l.id), 'wild', at(l.x, l.y), { lv: l.lv + (lead ? 2 : 0), lair: l.id, lead: lead ? 1 : 0 }); } }
+      if (l.state === 'owned' && l.t > 130 + 60 * D.MON[l.k].cap) { l.t = 0; const nk = breed(l.k, l.id), f = localFloor(S.tiles, at(l.x, l.y), 5).find(i => !spotErr(S, i)); if (f != null && capUsed(S) + D.MON[nk].cap <= cap(S)) { addUnit(S, nk, 'mine', f, { paid: 10, lv: 1 + (l.lv > 3 ? 1 : 0) }); say(S, `「${l.name}」で${D.MON[nk].name}が生まれた`); } }
     }
   }
   function touch(S, u) { const i = cell(u), o = S.objs[i]; if (o?.k !== 'cache') return; delete S.objs[i]; S.gold += o.gold; S.mana = Math.min(manaMax(S), S.mana + o.mana); emit(S, 'gold', { x: u.x, y: u.y, n: o.gold }); say(S, `秘宝を手に入れた。${o.gold}Gと魔素${o.mana}`); }
@@ -463,14 +488,14 @@ const Sim = (() => {
     emit(S, 'swing', { x: k.x, y: k.y, a: Math.atan2(k.ay, k.ax), r: st.range, w: Math.acos(st.arc), hit: list.length });
     for (const [h] of list) { hurt(S, h, st.atk * (first ? .6 : 1), k); first = h; }
   }
-  function strike(S, u, v, atk, foes) { if (Math.abs(v.x - u.x) > .05) u.face = Math.sign(v.x - u.x); u.atkT = S.t; if (u.st.range > 2) S.shots.push({ x: u.x, y: u.y, v, atk, src: u, aoe: u.st.aoe || 0, k: u.k, foes }); else { emit(S, 'slash', { x: v.x, y: v.y }); if (u.st.aoe) { for (const w of foes) if (dist(w, v) <= u.st.aoe) hurt(S, w, atk, u); } else hurt(S, v, atk, u); } }
+  function strike(S, u, v, atk, foes) { if (Math.abs(v.x - u.x) > .05) u.face = Math.sign(v.x - u.x); u.atkT = S.t; if (u.st.range > 2) S.shots.push({ x: u.x, y: u.y, v, atk, src: u, aoe: u.st.aoe || 0, k: u.k, shot: u.st.shot, foes }); else { emit(S, 'slash', { x: v.x, y: v.y }); if (u.st.aoe) { for (const w of foes) if (dist(w, v) <= u.st.aoe) hurt(S, w, atk, u); } else hurt(S, v, atk, u); } }
   function stepMon(S, u, dt, sides) {
     if (u.gone) return; u.cd -= dt;
     if (u.down) { u.down -= dt; if (u.down <= 0) { const c = reviveCost(u); if (S.gold < c) { u.down = 6; return; } S.gold -= c; u.down = 0; u.hp = u.max; u.x = D.THRONE[0]; u.y = D.THRONE[1] + 1; emit(S, 'rise', { x: u.x, y: u.y }); } return; }
     if (u.rise) { u.rise = Math.max(0, u.rise - dt); return; } if (u.hp <= 0) return;
     if (u.temp && (u.temp -= dt) <= 0) { u.gone = 1; emit(S, 'mondown', { x: u.x, y: u.y }); return; }
     if (u.cow) { if ((u.cow -= dt) <= 0) { u.cow = 0; u.hp = Math.max(u.hp, u.max * .6); } return; }
-    const wild = u.side === 'wild'; if (wild && !S.seen[u.home]) return;
+    const wild = u.side === 'wild'; if (wild && !S.seen[u.home]) return; if (u.stun > 0) { u.stun -= dt; return; } if (u.slow > 0) u.slow -= dt; const spd = u.st.spd * (u.slow > 0 ? .5 : 1); powers(S, u, dt);
     if (!(u.think > S.t) || (u.tgt && (u.tgt.hp <= 0 || u.tgt.gone || u.tgt.dead || u.tgt.cow))) { // 索敵は間引く
       u.think = S.t + .2 + Math.random() * .1; const ag = u.st.ag + (u.follow ? 2 : 0);
       const c = wild ? sides.mine.concat(sides.foes) : sides.foes.filter(f => fair(S, f)).concat(sides.wild.filter(w => (!w.cow || w.doom) && (u.follow || w.lair == null || dist(w, u) < 2)));
@@ -478,12 +503,12 @@ const Sim = (() => {
     }
     const v = u.tgt;
     if (v && v.hp > 0) {
-      if (dist(u, v) <= u.st.range && los(S, u, v)) { if (u.cd <= 0) { u.cd = u.st.rate; let atk = u.st.atk * (!wild && S.unpaid ? .7 : 1); if (!wild) for (const i in S.objs) if (S.objs[i].k === 'banner' && dist(u, pos(+i)) <= 3) { atk *= 1.1 + .15 * S.objs[i].lv; break; } strike(S, u, v, atk, wild ? sides.mine.concat(sides.foes) : v.hero ? sides.foes.filter(f => fair(S, f)) : sides.wild.filter(w => !w.cow)); } rest(S, u, dt); return; }
-      if (!walk(S, u, field(S, cell(v), 'm', 12), dt, u.st.spd)) setT(u, null); return;
+      if (dist(u, v) <= u.st.range && los(S, u, v)) { if (u.cd <= 0) { u.cd = u.st.rate; let atk = u.st.atk * (!wild && S.unpaid ? .7 : 1) * (1 + auraOf(S, u)); if (!wild) for (const i in S.objs) if (S.objs[i].k === 'banner' && dist(u, pos(+i)) <= 3) { atk *= 1.1 + .15 * S.objs[i].lv; break; } strike(S, u, v, atk, wild ? sides.mine.concat(sides.foes) : v.hero ? sides.foes.filter(f => fair(S, f)) : sides.wild.filter(w => !w.cow)); } rest(S, u, dt); return; }
+      if (!walk(S, u, field(S, cell(v), 'm', 12), dt, spd)) setT(u, null); return;
     }
     if (!wild) touch(S, u);
-    if (u.follow && !S.king.dead) { const d = dist(u, S.king) - 1.3 - u.id % 3 * .5; if (d > (u.near ? .5 : 0)) { u.near = 0; walk(S, u, field(S, cell(S.king), 'm'), dt, u.st.spd * 1.5); } else { u.near = 1; rest(S, u, dt); } return; }
-    const at0 = cell(u) === u.home; if (!at0 || dist(u, pos(u.home)) > .12) walk(S, u, field(S, u.home, 'm'), dt, u.st.spd * (wild ? 1 : 1.3)); else glide(S, u, 0, 0, dt); if (at0) u.hp = Math.min(u.max, u.hp + u.max * .02 * dt);
+    if (u.follow && !S.king.dead) { const d = dist(u, S.king) - 1.3 - u.id % 3 * .5; if (d > (u.near ? .5 : 0)) { u.near = 0; walk(S, u, field(S, cell(S.king), 'm'), dt, spd * 1.5); } else { u.near = 1; rest(S, u, dt); } return; }
+    const at0 = cell(u) === u.home; if (!at0 || dist(u, pos(u.home)) > .12) walk(S, u, field(S, u.home, 'm'), dt, spd * (wild ? 1 : 1.3)); else glide(S, u, 0, 0, dt); if (at0) u.hp = Math.min(u.max, u.hp + u.max * .02 * dt);
   }
   const setT = (u, v) => Object.defineProperty(u, 'tgt', { value: v, writable: true, configurable: true, enumerable: false }); // 参照は保存しない
   function stepFoe(S, h, dt, sides) {
@@ -565,7 +590,7 @@ const Sim = (() => {
   function choosePerk(S, k) { if (!S.pend || !perkChoices(S).includes(k)) return; S.king.perks[k] = perk(S, k) + 1; S.pend--; if (k === 'core') S.core += 120; for (const u of S.units) if (u.side === 'mine') { const o = u.max; u.st = monStat(S, u); u.max = u.st.hp; if (!u.down) u.hp += Math.max(0, u.max - o); } }
   const doom = (S, id) => { const u = S.units.find(q => q.id === id && q.side === 'wild'); if (!u?.cow) return 'まず弱らせよう'; u.doom = 1; hurt(S, u, 1e6, S.king, true); S.units = S.units.filter(q => !q.gone); return null; };
 
-  return { T, W, H, N, THR, GATE, INF, at, inb, pos, cell, dist, rng, create, load, save, perk, count, price, unlocked, owned, cap, capUsed, coreMax, manaMax, upkeep, jail, xpNeed, tier, power, pull, rates, monStat, kingStat, objPower, upCost, reviveCost, refund, gateMax, gateUp, tameCost,
+  return { T, W, H, N, THR, GATE, INF, at, inb, pos, cell, dist, rng, create, load, save, perk, count, price, unlocked, needLv, evolve, evoLv, evoCost, owned, cap, capUsed, coreMax, manaMax, upkeep, jail, xpNeed, tier, power, pull, rates, monStat, kingStat, objPower, upCost, reviveCost, refund, gateMax, gateUp, tameCost,
     field, route, linked, reserved, monAt, mine, entAt, spotErr, jobErr, job, hireImp, place, moveMon, upgrade, sellObj, sellMon, rally, tame, doom, ransom, corrupt, corruptCost, setWidth, setGate, fixGate, send, step, order, drive, attack, digCost, solid, BODY, cast, perkChoices, choosePerk };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;
