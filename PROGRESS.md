@@ -9,6 +9,8 @@
 
 - タッチ端末の移動スティック(カメラ追従、斜め移動、角への滑り込み)。マウスは床クリック、キーボードは矢印/WASD
 
+- 難易度選択は廃止。旧「やさしい」はチュートリアル(13手順、敗北なし、別記録 `maou.tut.v2`)、本編は自由世界(normal)のみ。旧記録の easy/hard は元の強さのまま続けられる
+
 ## 公開
 - GitHub Pages: `.github/workflows/pages.yml` が `claude/nice-pascal-985nmt` へのプッシュごとにテストして配信する(Settings → Pages の Source は GitHub Actions)
 

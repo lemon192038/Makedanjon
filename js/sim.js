@@ -13,7 +13,7 @@ const Sim = (() => {
   const rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.random() * a.length | 0];
 
   // ---------- 世界の生成 ----------
-  function create(diff = 'normal', seed = Math.random() * 1e9 | 0) {
+  function create(diff = 'normal', seed = Math.random() * 1e9 | 0, tut = false) {
     const r = rng(seed), ri = (a, b) => a + Math.floor(r() * (b - a + 1)), tiles = Array(N).fill(T.ROCK);
     const S = { v: 2, seed, diff, t: 0, day: 1, gold: D.DIFF[diff].gold, mana: 60, danger: 0, fame: 0, policy: 'kill', tiles, seen: Array(N).fill(0), objs: {}, jobs: {}, imps: [], units: [], foes: [],
       king: { king: 1, x: D.THRONE[0], y: D.THRONE[1] - 1, hp: D.KING.hp, max: D.KING.hp, cd: 0, dest: null, dead: 0, face: 1, lv: 1, xp: 0, perks: {} }, pend: 0, core: 500, over: false,
@@ -59,6 +59,7 @@ const Sim = (() => {
     for (const [x, y] of [[tx - 5, 9], [tx - 6, 9], [tx - 6, 10], [tx + 6, 13], [tx + 7, 13], [tx + 7, 12]]) tiles[at(x, y)] = T.GOLD;
     init(S); for (const i of pre) reveal(S, i, 5); for (let y = 0; y < 3; y++) reveal(S, at(tx, y), 4);
     for (let i = 0; i < 3; i++) addImp(S);
+    if (tut) { for (let y = 8; y < 21; y++) for (let x = 27; x < tx; x++) if (tiles[at(x, y)] === T.BED) tiles[at(x, y)] = T.ROCK; S.tut = { n: 0, t: 0, base: 0 }; } // 最初の巣まで必ず掘り進められる
     say(S, '魔王の間が目覚めた。まだ誰もこの地を知らない'); return S;
   }
   const pick2 = (r, a) => a[Math.floor(r() * a.length)];
@@ -229,7 +230,7 @@ const Sim = (() => {
   }
   function join(S, u) { u.side = 'mine'; u.cow = 0; u.paid = Math.round(D.MON[u.k].cost * .5); u.lead = 0; u.tgt = null; if (S.objs[u.home] || monAt(S, u.home) !== u) { const f = localFloor(S.tiles, u.home, 5).find(i => !S.objs[i] && !S.units.some(q => q !== u && q.side === 'mine' && q.home === i)); if (f != null) u.home = f; } u.st = monStat(S, u); u.max = u.st.hp; u.hp = Math.max(u.hp, u.max * .5); S.stats.tamed++; }
   function takeLair(S, l) { if (l.state === 'owned') return; l.state = 'owned'; l.t = 60; say(S, `「${l.name}」を支配下に置いた。${D.MON[l.k].name}を雇えるようになり、魔物枠+3`, 1); emit(S, 'level', { x: l.x, y: l.y }); goal(S, 'under', S.lairs.every(q => q.state === 'owned')); }
-  function goal(S, k, ok) { if (ok && !S.goals[k]) { S.goals[k] = S.day; say(S, `覇業達成「${D.GOAL[k].name}」`, 1); emit(S, 'goal', { k }); } }
+  function goal(S, k, ok) { if (ok && !S.tut && !S.goals[k]) { S.goals[k] = S.day; say(S, `覇業達成「${D.GOAL[k].name}」`, 1); emit(S, 'goal', { k }); } }
   // 捕虜
   function ransom(S, n) { const p = S.prisoners[n]; if (!p) return 'もういない'; const g = Math.round(D.HERO[p.k].gold * 2.2 * (1 + p.lv * .015)); S.gold += g; S.fame += 2; S.prisoners.splice(n, 1); emit(S, 'gold', { ...pos(THR), n: g }); say(S, `${D.HERO[p.k].name}を身代金${g}Gで解放した`); return null; }
   const corruptCost = S => Math.min(100, 40 + 4 * mine(S).filter(u => u.k === 'fallen').length);
@@ -272,6 +273,9 @@ const Sim = (() => {
       const L = power(S), k = pick(L < 15 ? ['slime', 'goblin'] : L < 40 ? ['goblin', 'bat', 'skeleton'] : ['orc', 'warlock', 'skeleton', 'bat']), u = addUnit(S, k, 'wild', pick(c), { lv: 1 + Math.round(L / 20) }); say(S, `はぐれ${D.MON[k].name}が迷宮に住み着いた`); emit(S, 'rise', { x: u.x, y: u.y }); },
   };
   function stepArrivals(S, dt) {
+    if (!S.tut) stepRumors(S, dt); stepEntry(S, dt);
+  }
+  function stepRumors(S, dt) {
     const R = rates(S);
     for (const k in R) if (R[k] && (S.clock[k] -= dt / R[k]) <= 0) { S.clock[k] = rnd(.6, 1.4); FIRE[k](S); }
     for (const [d, k] of D.BOSS) if (S.danger >= d && !S.bosses.includes(k) && S.t > (S.last.boss ?? -999) + 3.5 * D.DAY) { S.last.boss = S.t; S.bosses.push(k); S.incoming.push({ name: D.HERO[k].name, t: 25, ks: [k, ...roster(S, 4 + d * .06, 5, 'warrior')], role: 'core', boss: 1 }); say(S, `${D.HERO[k].name}があなたの討伐に名乗りを上げた`, 1); }
@@ -279,7 +283,8 @@ const Sim = (() => {
     if (S.goals.conquer && S.danger >= 60 && (S.clock.hero = (S.clock.hero ?? 1) - dt / 420) <= 0) { S.clock.hero = 1; S.incoming.push({ name: '新たな英雄', t: 25, ks: [pick(['captain', 'sage', 'slayer', 'brave']), ...roster(S, 14, 7)], role: 'core', boss: 1, lv: 100 + S.day }); say(S, '新たな英雄が立ち上がった', 1); }
     for (const q of S.incoming) if ((q.t -= dt) <= 0) { q.done = 1; send(S, q.name, q.ks, q.role, q.lv ? { lv: q.lv } : {}); say(S, `${q.name}が入口に到着した`, 1); }
     if (S.incoming.some(q => q.done)) S.incoming = S.incoming.filter(q => !q.done);
-    // 入口の幅が、一度に入れる人数と速さを決める
+  }
+  function stepEntry(S, dt) { // 入口の幅が、一度に入れる人数と速さを決める
     for (let n = 0; n < S.ents.length; n++) {
       const e = S.ents[n]; if ((e.cd -= dt) > 0) continue; const j = S.wait.findIndex(q => q.e === n); if (j < 0) continue;
       const q = S.wait[j], inside = S.foes.filter(f => f.e === n).length;
@@ -352,7 +357,7 @@ const Sim = (() => {
     if (S.shots.length) { for (const s of S.shots) { const d = dist(s, s.v), m = 9 * dt; if (d > m) { s.x += (s.v.x - s.x) / d * m; s.y += (s.v.y - s.y) / d * m; continue; } s.done = 1; emit(S, 'boom', { x: s.v.x, y: s.v.y, r: s.aoe }); if (s.aoe) { for (const w of s.foes) if (dist(w, s.v) <= s.aoe) hurt(S, w, s.atk, s.src); } else hurt(S, s.v, s.atk, s.src); } S.shots = S.shots.filter(s => !s.done); }
     if (S.foes.some(f => f.gone)) { S.foes = S.foes.filter(f => !f.gone); for (const g in S.grps) if (!S.foes.some(f => f.g == g) && !S.wait.some(q => q.g == g)) delete S.grps[g]; }
     if (S.units.some(u => u.gone)) S.units = S.units.filter(u => !u.gone);
-    goal(S, 'famed', S.fame >= 300); goal(S, 'rich', S.gold >= 10000);
+    goal(S, 'famed', S.fame >= 300); goal(S, 'rich', S.gold >= 10000); if (S.tut) stepTut(S);
   }
   function dawn(S, day) {
     S.day = day; const u = upkeep(S), inc = 30; S.gold += inc; S.unpaid = S.gold < u; S.gold = Math.max(0, S.gold - u); S.core = Math.min(coreMax(S), S.core + coreMax(S) * .1);
@@ -429,7 +434,7 @@ const Sim = (() => {
       const foes = sides.mine.concat(sides.wild.filter(w => !w.cow)), v = h.k === 'thief' ? near(S, h, foes, .8, true) : near(S, h, foes, st.range, true); if (v) { if (h.cd <= 0) { h.cd = st.rate; strike(S, h, v, st.atk, foes); } return; }
       if (h.role === 'core') {
         const th = pos(THR); goalI = THR;
-        if (dist(h, th) <= Math.max(1.2, st.range * .8) && los(S, h, th, true)) { if (h.cd <= 0) { h.cd = st.rate; h.atkT = S.t; S.core -= st.atk; emit(S, 'core', { ...th, n: Math.round(st.atk) }); if (S.t - (S.last.core ?? -99) > 20) { S.last.core = S.t; say(S, '魔王核が攻撃されている', 1); } if (S.core <= 0) { S.core = 0; S.over = true; emit(S, 'over', {}); } } return; }
+        if (dist(h, th) <= Math.max(1.2, st.range * .8) && los(S, h, th, true)) { if (h.cd <= 0) { h.cd = st.rate; h.atkT = S.t; S.core -= st.atk; emit(S, 'core', { ...th, n: Math.round(st.atk) }); if (S.t - (S.last.core ?? -99) > 20) { S.last.core = S.t; say(S, '魔王核が攻撃されている', 1); } if (S.core <= 0 && S.tut) { S.core = coreMax(S); for (const f of S.foes) f.flee = f.out = 1; say(S, '危ないところだった。練習なので魔王核は元に戻る', 1); } if (S.core <= 0) { S.core = 0; S.over = true; emit(S, 'over', {}); } } return; }
       } else {
         let bd = INF; for (const i in S.objs) { const o = S.objs[i]; if (((o.k === 'chest' && o.loot > 0) || o.k === 'cache') && S.seen[i]) { const d = field(S, +i, prof === 'd' ? 'h' : prof)[c]; if (d < bd) { bd = d; goalI = +i; } } }
         if (goalI != null && c === goalI && h.to == null) { if ((h.busy += dt) > 1.3) { const o = S.objs[c]; h.loot = o.k === 'chest' ? o.loot : o.gold; h.busy = 0; if (o.k === 'chest') { o.loot = 0; o.cd = 25; } else delete S.objs[c]; emit(S, 'steal', { x: h.x, y: h.y, n: h.loot }); } return; }
@@ -447,6 +452,31 @@ const Sim = (() => {
     });
   }
 
+  // ---------- チュートリアル ----------
+  // 自然な来訪は止め、手順ごとに必要な客と資金を用意する。失敗で行き詰まることはない。
+  const perks = S => Object.values(S.king.perks).reduce((a, b) => a + b, 0), placed = (S, f) => Object.values(S.objs).some(o => o.paid && f(o));
+  const TUT = {
+    move: { ok: S => dist(S.king, { x: D.THRONE[0], y: D.THRONE[1] - 1 }) > 2.5 },
+    dig: { ok: S => S.stats.dug >= 5 },
+    trap: { ok: S => placed(S, o => D.OBJ[o.k].tab === 'trap') },
+    hire: { ok: S => mine(S).length > 0 },
+    guest: { go: S => visit(S, '村人', ['villager', 'villager']), ok: gone },
+    fire: { go: S => { S.tut.base = S.stats.fire || 0; visit(S, '戦士', ['warrior', 'warrior'], 'core'); }, ok: S => (S.stats.fire || 0) > S.tut.base },
+    power: { go: S => { S.pend = Math.max(1, S.pend); S.king.lv = Math.max(2, S.king.lv); S.tut.base = perks(S); }, ok: S => perks(S) > S.tut.base },
+    chest: { ok: S => placed(S, o => o.k === 'chest') },
+    party: { go: S => visit(S, '冒険者', ['warrior', 'archer', 'villager']), ok: gone },
+    gate: { ok: S => S.ents.at(-1).closed || S.ents.at(-1).w < 3 },
+    lair: { ok: S => S.lairs[0].state !== 'hidden' },
+    tame: { ok: S => S.stats.tamed > 0 || S.lairs[0].state === 'owned' },
+    policy: { ok: S => S.policy !== 'kill' },
+  };
+  function visit(S, name, ks, role = 'loot') { const e = S.ents.at(-1); if (e.closed) { e.closed = false; changed(S, at(e.x, GATE)); } send(S, name, ks, role, { lv: 0 }); }
+  function gone(S) { return S.t - S.tut.t > 3 && !S.foes.length && !S.wait.length; }
+  function stepTut(S) {
+    const q = S.tut, s = D.TUT[q.n]; if (!s) return; if (s.gold && S.gold < s.gold) S.gold = s.gold; if (s.mana && S.mana < s.mana) S.mana = s.mana;
+    if (!TUT[s.id].ok(S)) return; q.n++; q.t = S.t; const n = D.TUT[q.n]; if (n) { TUT[n.id].go?.(S); emit(S, 'tut', {}); } else emit(S, 'tutdone', {});
+  }
+
   // ---------- 魔王の操作 ----------
   function order(S, i) { const k = S.king; if (k.dead || S.tiles[i] !== T.FLOOR || !S.seen[i]) return false; const f = field(S, i, 'm'), c = cell(k); if (f[c] >= INF) return false; if (k.to != null && f[k.to] > f[c]) k.to = c; k.dest = i; return true; }
   function cast(S, k, x, y) {
@@ -459,7 +489,7 @@ const Sim = (() => {
     if (k === 'heal') for (const u of [S.king, ...S.units]) if ((u.king ? !u.dead : u.side === 'mine' && !u.down) && dist(u, p) <= d.r) u.hp = Math.min(u.max, u.hp + u.max * .45 * pw);
     if (k === 'eye') { reveal(S, i, d.r); const l = S.lairs.find(l => l.state === 'hidden' && Math.hypot(l.x - x, l.y - y) <= d.r); if (l) { l.spied = 1; say(S, `魔眼が「${l.name}」を捉えた。道をつなげば踏み込める`); } }
     if (k === 'summon') for (let n = 0; n < 3; n++) addUnit(S, 'skeleton', 'mine', i, { lv: Math.min(12, 1 + S.king.lv / 2 | 0), temp: 18, ox: (n - 1) * .25, cd: n * .2 });
-    emit(S, 'cast', { k, x, y, r: d.r }); return null;
+    S.stats.cast = (S.stats.cast || 0) + 1; if (k === 'fire') S.stats.fire = (S.stats.fire || 0) + 1; emit(S, 'cast', { k, x, y, r: d.r }); return null;
   }
   function perkChoices(S) { const r = rng(S.seed + (S.king.lv - S.pend) * 104729), p = Object.keys(D.PERK), out = []; while (out.length < 3) out.push(p.splice(r() * p.length | 0, 1)[0]); return out; }
   function choosePerk(S, k) { if (!S.pend || !perkChoices(S).includes(k)) return; S.king.perks[k] = perk(S, k) + 1; S.pend--; if (k === 'core') S.core += 120; for (const u of S.units) if (u.side === 'mine') { const o = u.max; u.st = monStat(S, u); u.max = u.st.hp; if (!u.down) u.hp += Math.max(0, u.max - o); } }

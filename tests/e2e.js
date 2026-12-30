@@ -10,7 +10,14 @@ const { chromium } = require('playwright'), path = require('path'), out = proces
     const pos = (x, y) => st(([x, y]) => { const r = document.getElementById('cv').getBoundingClientRect(), c = __game.cam; return [r.left + c.x + (x + .5) * c.z, r.top + c.y + (y + .5) * c.z]; }, [x, y]);
     const tap = async (x, y) => p.touchscreen.tap(...await pos(x, y)), tab = t => p.tap(`[data-tab=${t}]`);
     try {
-      await p.goto(url); await p.waitForTimeout(300); await shot('1title'); await p.tap('[data-a=new]'); await p.waitForTimeout(500); await shot('2start');
+      await p.goto(url); await p.waitForTimeout(300); await shot('1title');
+      // チュートリアル: 自由世界とは別の記録になり、終えると自由世界へ進める
+      ok(await st(() => !document.querySelector('.diff') && !!document.querySelector('[data-a=tut].primary')), name + ' 難易度選択がなくチュートリアルを案内'); await p.tap('[data-a=tut]'); await p.waitForTimeout(700); ok((await p.textContent('#guide')).startsWith('1/'), name + ' 手順の表示');
+      await st(() => { __game.S.king.y = 9; }); await p.waitForSelector('[data-tool=dig].mark'); await shot('t1'); ok(true, name + ' 次に押す場所が光る');
+      await st(() => { __game.S.tut.n = 4; }); await p.waitForSelector('[data-spell=fire].mark'); await shot('t2');
+      await p.tap('#menu'); await p.tap('[data-a=title]'); ok(await p.isVisible('[data-a=tut]') && !await p.isVisible('[data-a=cont]') && await st(() => !localStorage['maou.save.v2']), name + ' 自由世界の記録に影響しない');
+      await p.tap('[data-a=tut]'); await st(() => { __game.S.tut.n = 12; __game.S.policy = 'capture'; }); await p.waitForSelector('.sheet [data-a=new]'); await shot('t3'); await p.tap('.sheet [data-a=new]'); ok(await st(() => !__game.S.tut && __game.S.diff === 'normal' && __game.S.day === 1), name + ' 自由世界へ進む');
+      await p.waitForTimeout(500); await shot('2start');
       await st(() => { for (const k in __game.S.clock) __game.S.clock[k] = 9; }); // 来客を止めて操作を確かめる
       await tab('work'); await p.tap('[data-tool=dig]'); await st(() => __game.look(46, 9)); await p.mouse.move(...await pos(47, 9)); await p.mouse.down(); await p.mouse.move(...await pos(43, 9), { steps: 6 }); await p.mouse.up();
       ok(await st(() => Object.keys(__game.S.jobs).length >= 3), name + ' なぞって掘削を指示'); await p.tap('#speed'); await p.tap('#speed'); await p.waitForFunction(() => __game.S.stats.dug >= 5, null, { timeout: 12000 }); ok(await st(() => __game.S.gold > 320), name + ' インプが鉱脈を掘り金を得る');

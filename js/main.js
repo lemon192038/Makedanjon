@@ -1,10 +1,10 @@
 // 画面・入力・描画ループ。ゲームの規則は sim.js にだけ書く。
 (() => {
-  const D = DATA, { W, H, at, T } = Sim, $ = id => document.getElementById(id), KEY = 'maou.save.v2', OLD = 'maou.save.v1', DAWN = 'maou.dawn.v2';
+  const D = DATA, { W, H, at, T } = Sim, $ = id => document.getElementById(id), KEY = 'maou.save.v2', OLD = 'maou.save.v1', DAWN = 'maou.dawn.v2', TUTK = 'maou.tut.v2', DONE = 'maou.tut.done';
   const cv = $('cv'), g = cv.getContext('2d'), panel = $('panel'), modal = $('modal'), mini = $('mini'), mg = mini.getContext('2d');
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   // sel: { t: 'obj'|'mon'|'ent'|'king', id }
-  let S = null, tool = 'look', tab = 'work', sel = null, moving = null, aim = null, speed = 1, paused = false, diff = 'normal';
+  let S = null, tool = 'look', tab = 'work', sel = null, moving = null, aim = null, speed = 1, paused = false;
   let hover = null, parts = [], texts = [], rings = [], shake = 0, now = 0, saved = null, ready = false;
   let touchUI = matchMedia('(any-pointer: coarse)').matches; const stick = { x: 0, y: 0, on: false, axis: 0 };
   const cam = { x: 0, y: 0, z: 34 }; let vw = 1, vh = 1, dpr = 1;
@@ -13,7 +13,9 @@
   const get = k => { try { return localStorage.getItem(k); } catch { return null; } }, set = (k, v) => { try { localStorage.setItem(k, v); } catch {} }, del = k => { try { localStorage.removeItem(k); } catch {} };
   saved = get(KEY); if (saved && !Sim.load(saved)) saved = null; if (!saved) { const o = get(OLD); if (o && Sim.load(o)) saved = o; }
   let dawnSave = get(DAWN); if (dawnSave && !Sim.load(dawnSave)) dawnSave = null;
-  const persist = () => { if (S && !S.over) { saved = Sim.save(S); set(KEY, saved); del(OLD); } };
+  let tutSave = get(TUTK), tutDone = !!get(DONE); if (tutSave && !Sim.load(tutSave)?.tut) tutSave = null;
+  // チュートリアルと自由世界の記録は別々に持つ
+  const persist = () => { if (S?.tut) { if (S.tut.n < D.TUT.length) set(TUTK, tutSave = Sim.save(S)); return; } if (S && !S.over) { saved = Sim.save(S); set(KEY, saved); del(OLD); } };
   const wipe = () => { saved = dawnSave = null; del(KEY); del(DAWN); };
   addEventListener('pagehide', () => persist());
 
@@ -38,7 +40,7 @@
       const o = panel.querySelector('.cards'), sc = o && [o.scrollTop, o.scrollLeft, o.dataset.t]; html = h; panel.innerHTML = h; icons(panel);
       const n = panel.querySelector('.cards'); if (n && sc && sc[2] === n.dataset.t) { n.scrollTop = sc[0]; n.scrollLeft = sc[1]; }
     }
-    live();
+    live(); if (S.tut) guide();
   }
   function hud() {
     text('day', S.day + '日目'); text('gold', S.gold.toLocaleString()); text('mana', `${Math.floor(S.mana)}/${Sim.manaMax(S)}`); text('cap', `${Sim.capUsed(S)}/${Sim.cap(S)}`);
@@ -85,12 +87,19 @@
   }
   function live() {
     const e = $('ihp'); if (e && sel) { const q = sel.t === 'king' ? S.king : sel.t === 'mon' ? S.units.find(u => u.id === sel.id) : sel.t === 'ent' ? { hp: S.ents[sel.id].hp, max: Sim.gateMax(S.ents[sel.id]) } : { hp: S.objs[sel.id]?.hp, max: D.OBJ.door.hp * Sim.objPower(S.objs[sel.id] || { lv: 1 }) }; if (q) text('ihp', q.dead ? `復活まで${Math.ceil(q.dead)}秒` : q.down ? `蘇生まで${Math.ceil(q.down)}秒(${Sim.reviveCost(q)}G)` : `${sel.t === 'ent' || sel.t === 'obj' ? '耐久' : '体力'} ${Math.ceil(q.hp)}/${Math.round(q.max)}`); }
-    for (const b of $('spells').children) { const k = b.dataset.spell, d = D.SPELL[k]; b.lastElementChild.style.height = (S.cds[k] || 0) / d.cd * 100 + '%'; b.style.opacity = S.mana < d.mana || (S.king.dead && k !== 'eye') ? .5 : 1; b.className = aim === k ? 'on' : ''; }
+    for (const b of $('spells').children) { const k = b.dataset.spell, d = D.SPELL[k]; b.lastElementChild.style.height = (S.cds[k] || 0) / d.cd * 100 + '%'; b.style.opacity = S.mana < d.mana || (S.king.dead && k !== 'eye') ? .5 : 1; b.classList.toggle('on', aim === k); }
+  }
+  // 次に押す場所を光らせる
+  function mark(s) {
+    const on = s && ((s.tool && panel.querySelector(`[data-tool=${s.tool}]`)) || (s.hit && document.querySelector(s.hit)) || (s.tab && panel.querySelector(`[data-tab=${s.tab}]`)));
+    for (const e of document.querySelectorAll('.mark')) if (e !== on) e.classList.remove('mark'); on?.classList.add('mark');
   }
   // 手引き。実際の状態を見て次の一手を示す。
   function guide() {
+    if (S.tut) { const s = D.TUT[S.tut.n]; text('guide', moving ? '新しい持ち場の床をタップ' : s ? `${S.tut.n + 1}/${D.TUT.length}　${s.text.replace('{move}', touchUI ? '左下のスティック' : '床のクリックか矢印キー')}` : 'チュートリアル完了'); $('guide').hidden = false; return mark(s); }
     let t = ''; const has = k => Object.values(S.objs).some(o => o.k === k && o.paid);
     if (moving) t = '新しい持ち場の床をタップ'; else if (aim) t = `${D.SPELL[aim].name}: 狙う場所をタップ`;
+    else if (tutDone) t = ''; // 学び終えた人には出さない
     else if (S.day < 6 && !S.stats.dug && !Object.keys(S.jobs).length) t = '「工事」の「掘る」を選び、金色の鉱脈まで岩をなぞろう。インプが掘ってくれる';
     else if (S.day < 6 && S.stats.dug && !Object.values(S.objs).some(o => o.paid && D.OBJ[o.k].tab === 'trap')) t = '玉座までの道に「罠」を置いて、最初の来客に備えよう';
     else if (S.day < 6 && !Sim.mine(S).length) t = '「魔物」を雇って道を守らせよう';
@@ -129,23 +138,29 @@
     persist(); S = null; $('app').style.visibility = 'hidden'; cv.style.cssText = 'visibility:visible;position:fixed;z-index:4'; resize();
     const old = saved && JSON.parse(saved);
     open(`<div class="hero"><h1>魔王の<br>ダンジョン工房</h1><p>道は一本、魔王がひとり。地の底を掘り広げ、眠る魔物を従え、欲と復讐に駆られた人間たちを迎えよう。</p>
-      <div class="diff" role="group" aria-label="難易度">${Object.entries(D.DIFF).map(([k, d]) => `<button data-a="d" data-k="${k}" aria-pressed="${k === diff}">${d.name}</button>`).join('')}</div>
-      <div class="row">${old ? `<button class="primary" data-a="cont">${old.v === 1 ? '力を継いで新世界へ' : `つづきから (${old.day}日目)`}</button>` : ''}<button class="${old ? '' : 'primary'}" data-a="new">はじめから</button><button data-a="help">遊び方</button></div></div>`,
+      <div class="row">${old ? `<button class="primary" data-a="cont">${old.v === 1 ? '力を継いで自由世界へ' : `自由世界のつづき (${old.day}日目)`}</button>` : ''}<button class="${!old && tutDone ? 'primary' : ''}" data-a="new">${old ? '自由世界を最初から' : '自由世界をはじめる'}</button></div>
+      <div class="row"><button class="${!old && !tutDone ? 'primary' : ''}" data-a="tut">チュートリアル${tutSave ? 'のつづき' : ''}</button><button data-a="help">遊び方</button></div></div>`,
       (a, b) => {
-        if (a === 'd') { diff = b.dataset.k; modal.querySelectorAll('.diff button').forEach(q => q.setAttribute('aria-pressed', q === b)); }
+        if (a === 'tut') { enter(tutSave ? Sim.load(tutSave) : Sim.create('easy', 7, true)); persist(); }
         if (a === 'help') help(title); if (a === 'cont') { enter(Sim.load(saved)); persist(); }
-        if (a === 'new') { if (saved && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = '記録を消して始める'; return; } wipe(); enter(Sim.create(diff)); persist(); }
+        if (a === 'new') { if (saved && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = '記録を消して始める'; return; } freeWorld(); }
       }, 'title');
   }
-  function enter(s) { close(); dropStick(); S = s; sel = moving = aim = null; tool = 'look'; tab = 'work'; paused = false; speed = 1; chunks.clear(); S.dirty.length = 0; parts = []; texts = []; rings = []; html = ''; $('app').style.visibility = ''; cv.style.cssText = ''; draw(true); resize(); cam.z = vw < 600 ? 30 : 38; look(D.THRONE[0], 9); miniStale = true; if (S.over) over(); }
+  function enter(s) { close(); mark(null); dropStick(); S = s; sel = moving = aim = null; tool = 'look'; tab = 'work'; paused = false; speed = 1; chunks.clear(); S.dirty.length = 0; parts = []; texts = []; rings = []; html = ''; $('app').style.visibility = ''; cv.style.cssText = ''; draw(true); resize(); cam.z = vw < 600 ? 30 : 38; look(D.THRONE[0], 9); miniStale = true; if (S.over) over(); }
+  function freeWorld() { wipe(); enter(Sim.create('normal')); persist(); }
+  function tutorialEnd(skip) {
+    tutDone = true; set(DONE, '1'); tutSave = null; del(TUTK); mark(null); if (!skip) Sound.play('win'); const old = saved && JSON.parse(saved);
+    open(`<div class="sheet">${ic('king', 110)}<h2>${skip ? 'チュートリアルを終える' : '支度は整った'}</h2><p>ここから先は自由世界。広大な地下に、決まった順番も期限もない。来訪者はあなたの振る舞いに応じてやって来る。</p><div class="row">${old ? `<button class="primary" data-a="cont">自由世界のつづき (${old.day}日目)</button>` : '<button class="primary" data-a="new">自由世界をはじめる</button>'}<button data-a="title">タイトルへ</button></div></div>`,
+      a => { S = null; if (a === 'cont') { enter(Sim.load(saved)); persist(); } else if (a === 'new') freeWorld(); else title(); });
+  }
   function help(back) {
     open(`<div class="sheet"><h2>遊び方</h2><ul><li><b>時間は流れ続ける。</b>「停止」中も建築と指示はできる。</li><li><b>掘る</b>: なぞった岩をインプが掘る。鉱脈は金、青い結晶は魔素、赤い宝石は大金になる。</li><li><b>来訪者</b>: 殺すほど危険度が上がり、討伐隊、王国軍、英雄が来る。豪華な宝箱と名声は冒険者を呼ぶ。金を貯めこむと盗賊が、平穏なら商人が来る。</li><li><b>魔素</b>: 侵入者が迷宮にいるだけで湧く。すぐ倒さず歩かせるのも手だ。</li><li><b>入口</b>: 門をタップして幅を変えるか閉鎖する。</li><li><b>逃走</b>: 弱った敵は入口へ逃げるか転移する。呪縛陣と封魔柱で防げる。</li><li><b>天然ダンジョン</b>: 魔物を弱らせて隷属させるか、生かしたまま冒険者とぶつけるか。主を従えれば巣が手に入る。</li><li><b>敗北</b>: 玉座の魔王核が壊れると終わり。覇業は4つあり、どの道を目指してもいい。</li><li><b>移動</b>: 左下のスティックで魔王が動き、近くの敵を自動で攻撃する。マウスなら床をクリック。</li><li><b>地図</b>: 1本指のドラッグ、2本指、または右上の全体図で動かす。キーボードは矢印/WASDで魔王、1〜5で魔法、スペースで停止。</li></ul><div class="row"><button class="primary" data-a="ok">わかった</button></div></div>`, () => { close(); back?.(); });
   }
   function menu() {
     if (!S) return; persist();
-    open(`<div class="sheet"><h2>メニュー</h2><p>このブラウザに自動で保存される。</p><div class="row"><button class="primary" data-a="back">ゲームに戻る</button><button data-a="help">遊び方</button><button data-a="snd">効果音: ${Sound.on ? 'オン' : 'オフ'}</button>${dawnSave ? '<button data-a="dawn">今朝に戻る</button>' : ''}<button data-a="title">タイトルへ</button></div></div>`, (a, b) => {
+    open(`<div class="sheet"><h2>メニュー</h2><p>このブラウザに自動で保存される。${S.tut ? 'チュートリアルの記録は自由世界とは別。' : ''}</p><div class="row"><button class="primary" data-a="back">ゲームに戻る</button><button data-a="help">遊び方</button><button data-a="snd">効果音: ${Sound.on ? 'オン' : 'オフ'}</button>${S.tut ? '<button data-a="skip">チュートリアルを終える</button>' : dawnSave ? '<button data-a="dawn">今朝に戻る</button>' : ''}<button data-a="title">タイトルへ</button></div></div>`, (a, b) => {
       if (a === 'snd') { Sound.toggle(); b.textContent = '効果音: ' + (Sound.on ? 'オン' : 'オフ'); }
-      if (a === 'back') { close(); draw(); } if (a === 'help') help(menu); if (a === 'title') title();
+      if (a === 'back') { close(); draw(); } if (a === 'help') help(menu); if (a === 'title') title(); if (a === 'skip') tutorialEnd(true);
       if (a === 'dawn') { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '本当に戻る'; return; } enter(Sim.load(dawnSave)); persist(); }
     });
   }
@@ -158,7 +173,7 @@
   function goalDone(k) { Sound.play('win'); open(`<div class="sheet">${ic('king', 120)}<h2>${D.GOAL[k].name}</h2><p>覇業を成し遂げた。魔王の物語はまだ続く。</p>${tally()}<div class="row"><button class="primary" data-a="go">治世を続ける</button></div></div>`, () => { close(); draw(); }); }
   function over() {
     open(`<div class="sheet"><h2>魔王核、崩壊</h2><p>${S.day}日目、ダンジョンは陥落した。</p>${tally()}<div class="row">${dawnSave ? '<button class="primary" data-a="retry">今朝からやり直す</button>' : ''}<button data-a="new">最初から挑む</button><button data-a="title">タイトルへ</button></div></div>`,
-      a => { if (a === 'retry') { enter(Sim.load(dawnSave)); persist(); } if (a === 'new') { diff = S.diff; wipe(); enter(Sim.create(diff)); persist(); } if (a === 'title') { if (dawnSave) saved = dawnSave; title(); } });
+      a => { if (a === 'retry') { enter(Sim.load(dawnSave)); persist(); } if (a === 'new') freeWorld(); if (a === 'title') { if (dawnSave) saved = dawnSave; title(); } });
   }
 
   // ---------- カメラ ----------
@@ -268,7 +283,8 @@
       case 'kingdown': toast('魔王が倒れた。15秒後に玉座で復活する'); spark(e.x, e.y, 30, '#a3182c', 3); break; case 'mondown': spark(e.x, e.y, 10, '#b9a7a0'); break; case 'rise': ring(e.x, e.y, .7, '#f1e6cf'); break;
       case 'steal': pop(e.x, e.y, `${e.n}Gの宝`, '#ffd24a', 1); break; case 'stolen': Sound.play('err'); break; case 'tele': ring(e.x, e.y, 1, '#7ee0ea', .6, 1); spark(e.x, e.y, 16, '#cfe9ee'); pop(e.x, e.y, '転移', '#9fe2ee', 1); break;
       case 'breach': spark(e.x, e.y, 16, '#a86a58', 3); snd('dig', e); break; case 'knock': spark(e.x, e.y, 3, '#c9ced1'); snd('trap', e); break; case 'break': spark(e.x, e.y, 24, '#c9ced1', 3); Sound.play('boom'); break;
-      case 'dawn': toast(`${e.day}日目の朝。領地の恵み+${e.inc}G、魔物の糧-${e.u}G`); dawnSave = Sim.save(S); set(DAWN, dawnSave); break;
+      case 'dawn': toast(`${e.day}日目の朝。領地の恵み+${e.inc}G、魔物の糧-${e.u}G`); if (S.tut) break; dawnSave = Sim.save(S); set(DAWN, dawnSave); break;
+      case 'tut': ring(S.king.x, S.king.y, 1.2, '#ffd24a', .7); Sound.play('up'); persist(); draw(); break; case 'tutdone': setTimeout(() => { if (S?.tut) tutorialEnd(); }, 900); break;
       case 'goal': persist(); goalDone(e.k); break; case 'over': shake = .8; aim = null; Sound.play('boss'); setTimeout(() => { if (S?.over) over(); }, 1100); break;
     }
     S.fx.length = 0;
@@ -288,7 +304,7 @@
   function bar(x, y, w, f, col) { g.fillStyle = '#1a0d12'; g.fillRect(x - w / 2 - .03, y - .03, w + .06, .13); g.fillStyle = col; g.fillRect(x - w / 2, y, w * Math.max(0, f), .07); }
   const GROUND = { spike: 1, swamp: 1, chain: 1, flame: 1 };
   // 近い順に3つまで、まだ見ぬ天然ダンジョンの気配を示す
-  const hints = () => S.lairs.filter(l => l.state === 'hidden').sort((a, b) => Math.hypot(a.x - 48, a.y - 14) - Math.hypot(b.x - 48, b.y - 14)).slice(0, 3);
+  const hints = () => S.lairs.filter(l => l.state === 'hidden' && (!S.tut || l.id === 0)).sort((a, b) => Math.hypot(a.x - 48, a.y - 14) - Math.hypot(b.x - 48, b.y - 14)).slice(0, 3);
   function scene() {
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#10080c'; g.fillRect(0, 0, cv.width, cv.height); flushDirty(); budget = 6;
     const z = cam.z * dpr, sh = shake > 0 && !calm.matches ? shake * 8 * dpr : 0, ox = cam.x * dpr + (Math.random() - .5) * sh, oy = cam.y * dpr + (Math.random() - .5) * sh, rt = S.t;
@@ -378,7 +394,7 @@
   }
   ready = true; new ResizeObserver(resize).observe(cv); icons($('app')); title();
   // 公開ページの更新時に進行を引き継ぐ
-  const hot = window.claude?.hot; hot?.snapshot?.(() => { if (S) persist(); return { save: S ? saved : null }; }); hot?.ready?.(d => { const s = d?.save && Sim.load(d.save); if (s && !S) enter(s); });
+  const hot = window.claude?.hot; hot?.snapshot?.(() => { if (S) persist(); return { save: S ? (S.tut ? tutSave : saved) : null }; }); hot?.ready?.(d => { const s = d?.save && Sim.load(d.save); if (s && !S) enter(s); });
   requestAnimationFrame(frame);
   window.__game = { get S() { return S; }, cam, look, draw, set speed(v) { speed = v; } }; // テスト用
 })();

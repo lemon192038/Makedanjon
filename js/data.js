@@ -3,8 +3,9 @@ const DATA = {
   W: 96, H: 72, THRONE: [48, 14], DAY: 100, // DAY: 1日の秒数
   FILL: 5, IMP: 60,
   DIFF: {
-    easy: { name: 'やさしい', hp: .75, atk: .8, gold: 420 },
-    normal: { name: 'ふつう', hp: 1, atk: 1, gold: 320 },
+    // 本編は normal(自由世界)だけ。easy はチュートリアル用。hard は旧記録の読込用
+    easy: { name: 'チュートリアル', hp: .75, atk: .8, gold: 420 },
+    normal: { name: '自由世界', hp: 1, atk: 1, gold: 320 },
     hard: { name: '魔界級', hp: 1.3, atk: 1.2, gold: 260 },
   },
   // cap: 必要な魔物枠 / ag: 索敵範囲(歩数)
@@ -76,6 +77,22 @@ const DATA = {
     { k: 'warlock', name: '魔女の地下庵', x: 18, y: 48, r: 5, n: 4, lv: 5, loot: 420 },
     { k: 'minotaur', name: '牛頭の大迷宮', x: 67, y: 57, r: 7, n: 3, lv: 5, loot: 650, maze: 1 },
     { k: 'dragon', name: '竜の寝床', x: 40, y: 62, r: 6, n: 1, lv: 5, loot: 1200 },
+  ],
+  // チュートリアルの手順。gold/mana は足りなければ補う下限、tab/tool/hit は画面で光らせる場所
+  TUT: [
+    { id: 'move', text: 'まずは歩いてみよう。{move}で魔王を動かす' },
+    { id: 'dig', text: '「工事」の「掘る」で、左の金色の鉱脈まで岩をなぞろう。インプが掘ってくれる', tab: 'work', tool: 'dig' },
+    { id: 'trap', text: '「罠」のトゲ床を選び、入口から玉座への道に置こう', tab: 'trap', tool: 'spike', gold: 60 },
+    { id: 'hire', text: '「魔物」のゴブリンを雇い、道に立たせよう', tab: 'mon', tool: 'goblin', gold: 90 },
+    { id: 'guest', text: '村人が迷い込んだ。魔王は近づくだけで自動で攻撃する。追い返すか倒そう' },
+    { id: 'fire', text: '戦士が来た。「獄炎」を選び、敵のいる場所をタップしよう', hit: '[data-spell=fire]', mana: 40 },
+    { id: 'power', text: '魔王が成長した。上の「力を得る」から能力を選ぼう', hit: '#power' },
+    { id: 'chest', text: '「施設」の宝箱を床に置こう。豪華なほど冒険者を呼び寄せる餌になる', tab: 'room', tool: 'chest', gold: 90 },
+    { id: 'party', text: '宝の噂で冒険者が来た。弱ると逃げたり転移したりする。迎え撃とう' },
+    { id: 'gate', text: '入口の門をタップして、幅を狭めるか閉鎖してみよう。来る人数を抑えられる', hit: '[data-act=gate]' },
+    { id: 'lair', text: '左の「？」は天然ダンジョンの気配。そこまで掘り進めて道をつなごう', tab: 'work', tool: 'dig' },
+    { id: 'tame', text: '洞窟のスライムに近づいて弱らせ、印が出たらタップして「隷属」させよう', hit: '[data-act=tame]', mana: 70 },
+    { id: 'policy', text: '最後に「情勢」で方針を「捕獲」か「追い払う」に変えてみよう。殺しすぎると危険度が上がる', tab: 'info', hit: '[data-k=capture]' },
   ],
   POLICY: {
     kill:    { name: '討伐', desc: '倒して全て奪う。報酬は多いが危険度が大きく上がる。' },

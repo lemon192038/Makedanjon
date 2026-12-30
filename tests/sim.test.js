@@ -41,4 +41,13 @@ test('戦闘中でも保存・再開でき、旧版の記録は力を引き継�
   for (const x of ['', '{}', 'null', '{"v":1}', '{"v":2}', 'xx']) assert.equal(Sim.load(x), null);
 });
 test('放置すればいずれ危険が迫るが、序盤は数人しか来ない', () => { let m = 0; for (let s = 0; s < 5; s++) { const r = run('normal', s, { idle: 1 }, 3); m = Math.max(m, r.maxFoes); assert.ok(!r.over); } assert.ok(m <= 4, '最大' + m); });
+test('チュートリアル: 全手順を順に終えられ、途中で負けず、自然な来訪も起きない', () => {
+  const S = Sim.create('easy', 7, true), id = () => D.TUT[S.tut.n]?.id, seen = []; let fin = 0;
+  const act = { move: () => Sim.order(S, at(48, 8)), dig: () => { for (let x = 42; x < 48; x++) Sim.job(S, 'dig', at(x, 9)); }, trap: () => Sim.place(S, 'spike', at(48, 6)), hire: () => Sim.place(S, 'goblin', at(48, 7)),
+    fire: () => { const f = S.foes[0]; if (f && f.y > 3) Sim.cast(S, 'fire', f.x, f.y); }, power: () => Sim.choosePerk(S, Sim.perkChoices(S)[0]), chest: () => Sim.place(S, 'chest', at(47, 9)), gate: () => Sim.setWidth(S, S.ents.at(-1), 1),
+    lair: () => digTo(S, at(S.lairs[0].x, S.lairs[0].y)), tame: () => { const w = S.units.find(u => u.side === 'wild' && u.lair === 0); if (w) Sim.order(S, Sim.cell(w)); for (const u of S.units) if (u.cow) Sim.tame(S, u.id); }, policy: () => S.policy = 'capture' };
+  for (let i = 0; i < 20 * 600 && !fin; i++) { if (i % 20 === 0) { if (!seen.includes(id())) { seen.push(id()); S.gold = 0; } act[id()]?.(); } Sim.step(S, .05); for (const e of S.fx) if (e.t === 'tutdone') fin = S.t; S.fx.length = 0; assert.ok(!S.incoming.length); }
+  assert.ok(fin, '止まった手順: ' + id()); assert.deepEqual(seen, D.TUT.map(s => s.id)); assert.ok(Sim.load(Sim.save(S)).tut);
+  const Q = Sim.create('easy', 7, true); Q.king.dead = 1e9; Q.tut.n = 3; Sim.send(Q, '軍', Array(6).fill('soldier'), 'core'); go(Q, 90); assert.ok(!Q.over && Q.core > 0);
+});
 test('全数値が有限のまま推移する(方針ごとの自動プレイ)', () => { for (const p of ['kill', 'capture', 'spare']) { const S = run('normal', 21, { policy: p, chests: 3 }, 9).S; for (const k of ['gold', 'mana', 'danger', 'fame', 'core']) assert.ok(Number.isFinite(S[k]) && S[k] >= 0, p + k + S[k]); for (const u of [...S.units, ...S.foes, S.king]) assert.ok(Number.isFinite(u.x) && Number.isFinite(u.hp), u.k); } });
