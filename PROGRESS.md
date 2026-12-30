@@ -4,7 +4,7 @@
 - 魔王の直接操作、魔法4種、成長12種、難易度3段階、20日目クリア+無限モード、自動保存、効果音
 
 ## 公開
-- GitHub Pages: Settings → Pages で `claude/nice-pascal-985nmt` の `/ (root)` を配信元にする。Pages は有効化済み。以後はプッシュで自動更新
+- GitHub Pages: `.github/workflows/pages.yml` が `claude/nice-pascal-985nmt` へのプッシュごとにテストして配信する(Settings → Pages の Source は GitHub Actions)
 
 ## 未検証
 - iPad実機のSafari(Chromium のタッチ操作でのみ確認)
