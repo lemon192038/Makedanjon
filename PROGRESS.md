@@ -7,6 +7,8 @@
 - 逃走・転移・総崩れ、封魔柱、方針3種、牢獄(身代金/闇堕ち)、墓地
 - 覇業4種、力の選択12種、魔法5種、自動保存、朝の記録からのやり直し、旧版(v1)記録の引き継ぎ
 
+- タッチ端末の移動スティック(カメラ追従、斜め移動、角への滑り込み)。マウスは床クリック、キーボードは矢印/WASD
+
 ## 公開
 - GitHub Pages: `.github/workflows/pages.yml` が `claude/nice-pascal-985nmt` へのプッシュごとにテストして配信する(Settings → Pages の Source は GitHub Actions)
 

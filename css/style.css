@@ -27,7 +27,10 @@ button:disabled{opacity:.45;cursor:default}
 #toast.on{opacity:1}
 #banner{position:absolute;inset:28% 0 auto;text-align:center;font-size:clamp(26px,5vw,46px);color:#fff;background:var(--red);padding:14px;opacity:0;pointer-events:none;transition:opacity .25s}
 #banner.on{opacity:1}
-#zoom{position:absolute;left:10px;bottom:calc(10px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:6px}
+#zoom{position:absolute;right:10px;top:162px;display:flex;gap:6px}
+#stick{position:absolute;left:14px;bottom:calc(14px + env(safe-area-inset-bottom));width:148px;height:148px;border-radius:50%;background:#1a0d1299;border:4px solid #f1e6cfb0;touch-action:none}
+#stick i{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px;border-radius:50%;background:var(--red);border:4px solid var(--bone);box-shadow:0 4px 0 #1a0d12;pointer-events:none}
+#stick.on{border-color:var(--gold)}
 #zoom button{width:46px;padding:0;background:#4a2c34e6;color:var(--bone);font-size:14px}
 #spells{position:absolute;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));display:flex;gap:6px}
 #spells button{position:relative;overflow:hidden;width:58px;height:64px;padding:3px 0;background:var(--bone);display:grid;justify-items:center;align-content:center;font-size:12px;line-height:1.2}
@@ -79,13 +82,13 @@ button:disabled{opacity:.45;cursor:default}
  #app{grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);grid-template-areas:"hud" "stage" "panel"}
  .cards{flex-direction:row;flex:none}.card{width:206px;align-content:start}
  .info{flex:1}
- #panel{height:300px}.sect{width:270px;overflow:auto;max-height:230px;touch-action:pan-x pan-y}#mini{width:144px;height:108px}
+ #panel{height:300px}.sect{width:270px;overflow:auto;max-height:230px;touch-action:pan-x pan-y}#mini{width:144px;height:108px}#zoom{top:126px}
 }
 @media(max-width:600px){
  #hud{flex-wrap:wrap}.core{order:5;flex-basis:100%;max-width:none}#day{font-size:18px}.stat{font-size:16px}#hud{column-gap:10px}
- .btns{order:4;width:100%}#danger{flex:1}#panel{height:254px}.sect{max-height:184px}#mini{width:120px;height:90px}#spells button{width:52px;height:60px}#zoom button{min-height:40px}
+ .btns{order:4;width:100%}#danger{flex:1}#panel{height:254px}.sect{max-height:184px}#mini{width:120px;height:90px}#spells{width:168px;flex-wrap:wrap;justify-content:flex-end}#spells button{width:52px;height:60px}#zoom{top:108px}#zoom button{width:44px}#stick{width:128px;height:128px}#toast{bottom:150px}
  .btns button{flex:1}.info{padding:8px 10px}.info>canvas{display:none}.info p{font-size:13px;margin:2px 0}.info .row{margin-top:6px}
  #modal.title{place-items:end center;padding-left:20px}
 }
-@media(max-height:480px) and (orientation:landscape){#app{grid-template:auto minmax(0,1fr)/minmax(0,1fr) 280px;grid-template-areas:"hud hud" "stage panel"}#panel{gap:5px;padding:6px}.cards{flex:1;flex-direction:column}.card{width:auto}#panel{height:auto}.sect{width:auto;max-height:none}#mini{width:120px;height:90px}#spells button{width:50px;height:56px}.hero h1{font-size:34px}.hero p{margin:6px 0}}
+@media(max-height:480px) and (orientation:landscape){#app{grid-template:auto minmax(0,1fr)/minmax(0,1fr) 280px;grid-template-areas:"hud hud" "stage panel"}#panel{gap:5px;padding:6px}.cards{flex:1;flex-direction:column}.card{width:auto}#panel{height:auto}.sect{width:auto;max-height:none}#mini{width:120px;height:90px}#spells button{width:50px;height:56px}#zoom{top:108px}#stick{width:116px;height:116px}.hero h1{font-size:34px}.hero p{margin:6px 0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

@@ -6,6 +6,7 @@
   // sel: { t: 'obj'|'mon'|'ent'|'king', id }
   let S = null, tool = 'look', tab = 'work', sel = null, moving = null, aim = null, speed = 1, paused = false, diff = 'normal';
   let hover = null, parts = [], texts = [], rings = [], shake = 0, now = 0, saved = null, ready = false;
+  let touchUI = matchMedia('(any-pointer: coarse)').matches; const stick = { x: 0, y: 0, on: false, axis: 0 };
   const cam = { x: 0, y: 0, z: 34 }; let vw = 1, vh = 1, dpr = 1;
 
   // ---------- 保存 ----------
@@ -25,8 +26,9 @@
   const act = e => { if (e) { toast(e); Sound.play('err'); return false; } draw(); return true; };
 
   // ---------- パネル ----------
-  const WORK = [['look', '魔王を動かす・調べる', '', '床をタップで魔王が移動。魔物・設備・門をタップで詳細。'], ['dig', '掘る', '無料', 'なぞった場所をインプが掘る。もう一度なぞると取り消し。'], ['fill', '埋める', D.FILL + 'G', '通路を岩に戻す。道をふさぐと敵は壁を掘り始める。'], ['imp', 'インプを雇う', '', '掘る手を増やす。12体まで。']];
+  const WORK = [['look', '魔王を動かす・調べる', '', '床をクリックで魔王が移動。魔物・設備・門をタップで詳細。'], ['dig', '掘る', '無料', 'なぞった場所をインプが掘る。もう一度なぞると取り消し。'], ['fill', '埋める', D.FILL + 'G', '通路を岩に戻す。道をふさぐと敵は壁を掘り始める。'], ['imp', 'インプを雇う', '', '掘る手を増やす。12体まで。']];
   const TABS = { work: '工事', trap: '罠', room: '施設', mon: '魔物', info: '情勢' };
+  const lookText = () => touchUI ? '左下のスティックで魔王が移動。魔物・設備・門をタップで詳細。' : WORK[0][3];
   let html = '', touching = false;
   function draw(force) {
     if (!S) return; hud(); guide(); if (touching && !force) return;
@@ -45,7 +47,7 @@
   }
   const lvText = k => D.MON[k] ? `Lv${D.MON[k].lv}/巣` : `Lv${D.OBJ[k].lv}`;
   function cards() {
-    const list = tab === 'work' ? WORK.map(([k, n, c, d]) => ({ k, n, d, c: k === 'imp' ? Sim.price(S, k) + 'G' : c, poor: k === 'imp' && S.gold < Sim.price(S, k) }))
+    const list = tab === 'work' ? WORK.map(([k, n, c, d]) => ({ k, n, d: k === 'look' ? lookText() : d, c: k === 'imp' ? Sim.price(S, k) + 'G' : c, poor: k === 'imp' && S.gold < Sim.price(S, k) }))
       : Object.entries(tab === 'mon' ? D.MON : D.OBJ).filter(([, d]) => tab === 'mon' ? !d.hide : d.tab === tab).map(([k, d]) => ({ k, n: d.name + (d.cap > 1 ? ` (枠${d.cap})` : ''), c: Sim.price(S, k) + 'G', d: d.desc, lock: !Sim.unlocked(S, k), poor: S.gold < Sim.price(S, k) }));
     const all = tab === 'mon' ? `<button class="card" data-act="rally">${ic('banner')}<b>${S.units.some(u => u.follow) ? '全軍を持ち場へ戻す' : '全軍を魔王に随伴'}</b><em></em><small>魔王について行き、天然ダンジョンの攻略や出撃に使う。</small></button>` : '';
     return `<div class="cards" data-t="${tab}">${all}` + list.map(q => `<button class="card${tool === q.k ? ' on' : ''}${q.poor ? ' poor' : ''}" data-tool="${q.k}" ${q.lock ? 'disabled' : ''}>${ic(q.k)}<b>${q.n}</b><em>${q.lock ? lvText(q.k) : q.c}</em><small>${q.d}</small></button>`).join('') + '</div>';
@@ -63,7 +65,7 @@
   const btn = (a, t, c = '', x = '') => `<button data-act="${a}" class="${c}" ${x}>${t}</button>`;
   function info(u) {
     let k, n, s, b = '';
-    if (sel.t === 'king') { k = 'king'; n = `魔王 Lv${S.king.lv}`; const st = Sim.kingStat(S); s = `<p id="ihp"></p><p>攻撃${Math.round(st.atk)}　次のLvまで ${Sim.xpNeed(S.king.lv) - Math.floor(S.king.xp)}</p><p>${Object.entries(S.king.perks).map(([p, v]) => D.PERK[p].name + (v > 1 ? '×' + v : '')).join('、') || '床をタップすると移動する。'}</p>`; }
+    if (sel.t === 'king') { k = 'king'; n = `魔王 Lv${S.king.lv}`; const st = Sim.kingStat(S); s = `<p id="ihp"></p><p>攻撃${Math.round(st.atk)}　次のLvまで ${Sim.xpNeed(S.king.lv) - Math.floor(S.king.xp)}</p><p>${Object.entries(S.king.perks).map(([p, v]) => D.PERK[p].name + (v > 1 ? '×' + v : '')).join('、') || (touchUI ? 'スティックで移動する。' : '床をクリックすると移動する。')}</p>`; }
     else if (sel.t === 'ent') {
       const e = S.ents[sel.id]; k = 'door'; n = '入口の門'; s = `<p id="ihp"></p><p>狭いほど一度に入れる人数と来客が減る。閉じれば客は帰り、軍は門を壊しにくる。中の者は閉じ込められる。</p>`;
       const full = e.hp >= Sim.gateMax(e); b = btn('gate', e.closed ? '開く' : '閉鎖する', 'primary') + [1, 2, 3].map(w => btn('width', '幅' + w, '', `data-n="${w}" ${e.w === w ? 'disabled' : ''}`)).join('') + (full && e.lv >= 4 ? '' : btn('fix', full ? `門を強化 ${Sim.gateUp(e)}G` : '門を修理'));
@@ -135,9 +137,9 @@
         if (a === 'new') { if (saved && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = '記録を消して始める'; return; } wipe(); enter(Sim.create(diff)); persist(); }
       }, 'title');
   }
-  function enter(s) { close(); S = s; sel = moving = aim = null; tool = 'look'; tab = 'work'; paused = false; speed = 1; chunks.clear(); S.dirty.length = 0; parts = []; texts = []; rings = []; html = ''; $('app').style.visibility = ''; cv.style.cssText = ''; draw(true); resize(); cam.z = vw < 600 ? 30 : 38; look(D.THRONE[0], 9); miniStale = true; if (S.over) over(); }
+  function enter(s) { close(); dropStick(); S = s; sel = moving = aim = null; tool = 'look'; tab = 'work'; paused = false; speed = 1; chunks.clear(); S.dirty.length = 0; parts = []; texts = []; rings = []; html = ''; $('app').style.visibility = ''; cv.style.cssText = ''; draw(true); resize(); cam.z = vw < 600 ? 30 : 38; look(D.THRONE[0], 9); miniStale = true; if (S.over) over(); }
   function help(back) {
-    open(`<div class="sheet"><h2>遊び方</h2><ul><li><b>時間は流れ続ける。</b>「停止」中も建築と指示はできる。</li><li><b>掘る</b>: なぞった岩をインプが掘る。鉱脈は金、青い結晶は魔素、赤い宝石は大金になる。</li><li><b>来訪者</b>: 殺すほど危険度が上がり、討伐隊、王国軍、英雄が来る。豪華な宝箱と名声は冒険者を呼ぶ。金を貯めこむと盗賊が、平穏なら商人が来る。</li><li><b>魔素</b>: 侵入者が迷宮にいるだけで湧く。すぐ倒さず歩かせるのも手だ。</li><li><b>入口</b>: 門をタップして幅を変えるか閉鎖する。</li><li><b>逃走</b>: 弱った敵は入口へ逃げるか転移する。呪縛陣と封魔柱で防げる。</li><li><b>天然ダンジョン</b>: 魔物を弱らせて隷属させるか、生かしたまま冒険者とぶつけるか。主を従えれば巣が手に入る。</li><li><b>敗北</b>: 玉座の魔王核が壊れると終わり。覇業は4つあり、どの道を目指してもいい。</li><li><b>地図</b>: 2本指か右上の全体図で移動。キーボードは矢印/WASDで魔王、1〜5で魔法、スペースで停止。</li></ul><div class="row"><button class="primary" data-a="ok">わかった</button></div></div>`, () => { close(); back?.(); });
+    open(`<div class="sheet"><h2>遊び方</h2><ul><li><b>時間は流れ続ける。</b>「停止」中も建築と指示はできる。</li><li><b>掘る</b>: なぞった岩をインプが掘る。鉱脈は金、青い結晶は魔素、赤い宝石は大金になる。</li><li><b>来訪者</b>: 殺すほど危険度が上がり、討伐隊、王国軍、英雄が来る。豪華な宝箱と名声は冒険者を呼ぶ。金を貯めこむと盗賊が、平穏なら商人が来る。</li><li><b>魔素</b>: 侵入者が迷宮にいるだけで湧く。すぐ倒さず歩かせるのも手だ。</li><li><b>入口</b>: 門をタップして幅を変えるか閉鎖する。</li><li><b>逃走</b>: 弱った敵は入口へ逃げるか転移する。呪縛陣と封魔柱で防げる。</li><li><b>天然ダンジョン</b>: 魔物を弱らせて隷属させるか、生かしたまま冒険者とぶつけるか。主を従えれば巣が手に入る。</li><li><b>敗北</b>: 玉座の魔王核が壊れると終わり。覇業は4つあり、どの道を目指してもいい。</li><li><b>移動</b>: 左下のスティックで魔王が動き、近くの敵を自動で攻撃する。マウスなら床をクリック。</li><li><b>地図</b>: 1本指のドラッグ、2本指、または右上の全体図で動かす。キーボードは矢印/WASDで魔王、1〜5で魔法、スペースで停止。</li></ul><div class="row"><button class="primary" data-a="ok">わかった</button></div></div>`, () => { close(); back?.(); });
   }
   function menu() {
     if (!S) return; persist();
@@ -190,11 +192,11 @@
     if (g1.pan) { cam.x = g1.cx + p.px - g1.p.px; cam.y = g1.cy + p.py - g1.p.py; clampCam(); }
     else { const n = Math.ceil(Math.hypot(p.x - g1.last.x, p.y - g1.last.y) * 2) || 1; for (let i = 1; i <= n; i++) paint({ x: g1.last.x + (p.x - g1.last.x) * i / n, y: g1.last.y + (p.y - g1.last.y) * i / n }); g1.last = p; }
   });
-  const up = e => { if (!ptr.delete(e.pointerId)) return; pinch = null; const q = g1; if (ptr.size) return; if (q && e.type === 'pointerup' && !q.moved) { if (q.pan) tap(q.p); else paint(q.p, true); } g1 = null; if (q && !q.pan) guide(); };
+  const up = e => { if (!ptr.delete(e.pointerId)) return; pinch = null; const q = g1; if (ptr.size) return; if (q && e.type === 'pointerup' && !q.moved) { if (q.pan) tap(q.p, e.pointerType === 'touch'); else paint(q.p, true); } g1 = null; if (q && !q.pan) guide(); };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', () => hover = null);
   cv.addEventListener('wheel', e => { e.preventDefault(); if (!S) return; const p = world(e); zoom(Math.exp(-e.deltaY * .0015), p.px, p.py); }, { passive: false });
   for (const t of ['gesturestart', 'gesturechange', 'contextmenu']) document.addEventListener(t, e => e.preventDefault());
-  function tap(p) {
+  function tap(p, finger) {
     const i = tile(p); if (i < 0) return; if (aim) return castAt(aim, p.x, p.y);
     if (moving) { const id = moving; if (act(Sim.moveMon(S, id, i))) { moving = null; draw(); } return; }
     if (def(tool)) { const k = tool, e = Sim.place(S, k, i); if (!e || (!S.objs[i] && !Sim.monAt(S, i))) return act(e); }
@@ -204,6 +206,7 @@
     if (S.seen[i]) { const y = i / W | 0, en = y <= Sim.GATE ? S.ents.findIndex(e => e.known && Math.abs(e.x - i % W) <= 1) : -1; if (en >= 0) { sel = { t: 'ent', id: en }; return draw(); } if (S.objs[i]) { sel = { t: 'obj', id: i }; tool = 'look'; return draw(); } }
     if (!S.king.dead && Math.hypot(S.king.x - p.x, S.king.y - p.y) < .6 && sel?.t !== 'king') { sel = { t: 'king', id: 0 }; return draw(); }
     if (sel) { sel = null; draw(); }
+    if (finger) return; // 指での移動はスティックに任せ、誤タップで動かないようにする
     let b = -1; bd = 1.6; for (let y = -1; y < 2; y++) for (let x = -1; x < 2; x++) { const tx = Math.round(p.x) + x, ty = Math.round(p.y) + y; if (Sim.inb(tx, ty) && S.tiles[at(tx, ty)] === 1 && S.seen[at(tx, ty)]) { const d = Math.hypot(tx - p.x, ty - p.y); if (d < bd) { bd = d; b = at(tx, ty); } } }
     if (b >= 0) { if (Sim.order(S, b)) rings.push({ x: b % W, y: b / W | 0, r: .5, t: now, life: .4, col: '#ffd24a' }); else if (!S.king.dead) toast('そこへの道がない'); }
   }
@@ -214,7 +217,28 @@
     if (/^Digit[1-5]$/.test(e.code)) spell(Object.keys(D.SPELL)[e.code[5] - 1]); if (e.code === 'Escape') { aim = sel = moving = null; tool = 'look'; draw(); }
   });
   addEventListener('keyup', e => held.delete(e.code)); addEventListener('blur', () => held.clear());
-  function steer() { const k = S.king; if (!held.size || k.dead) return; const [dx, dy] = DIR[[...held].at(-1)], c = k.to ?? Sim.cell(k), n = c + dx + dy * W; if (Math.hypot(k.x - c % W, k.y - (c / W | 0)) < .25 && S.tiles[n] === 1) Sim.order(S, n); const m = vw * .2, sx = cam.x + k.x * cam.z, sy = cam.y + k.y * cam.z; if (sx < m || sx > vw - m || sy < vh * .2 || sy > vh * .8) look(k.x, k.y); }
+  // 移動スティック(タッチ端末)。左手で動かしながら右手で魔法や選択ができるよう、地図とは別に指を追う
+  const pad = $('stick'), knob = pad.firstElementChild; let padId = null;
+  function setStick(e) {
+    const r = pad.getBoundingClientRect(), R = r.width / 2 - 24; let x = (e.clientX - r.left - r.width / 2) / R, y = (e.clientY - r.top - r.height / 2) / R; const d = Math.hypot(x, y); if (d > 1) { x /= d; y /= d; }
+    stick.x = x; stick.y = y; stick.on = d > .22; knob.style.transform = `translate(${x * R}px,${y * R}px)`;
+  }
+  function dropStick() { padId = null; stick.on = false; stick.x = stick.y = 0; knob.style.transform = ''; pad.className = ''; }
+  pad.addEventListener('pointerdown', e => { e.preventDefault(); if (!S || padId != null) return; padId = e.pointerId; try { pad.setPointerCapture(padId); } catch {} pad.className = 'on'; setStick(e); if (paused) toast('停止中。「再開」で動ける'); else if (S.king.dead) toast('魔王は復活を待っている'); });
+  pad.addEventListener('pointermove', e => { if (e.pointerId === padId) setStick(e); });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(t, e => { if (e.pointerId === padId) dropStick(); });
+  addEventListener('blur', dropStick);
+  const showStick = () => { pad.hidden = !touchUI; }; showStick();
+  addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && !touchUI) { touchUI = true; showStick(); draw(); } }, true);
+  function steerStick() {
+    const k = S.king; if (k.dead) return; const c = k.to ?? Sim.cell(k); if (Math.hypot(k.x - c % W, k.y - (c / W | 0)) >= .25) return;
+    const ax = Math.abs(stick.x), ay = Math.abs(stick.y), way = [[Math.sign(stick.x), 0], [0, Math.sign(stick.y)]]; let a = ax >= ay ? 0 : 1;
+    const slant = Math.min(ax, ay) > Math.max(ax, ay) * .5; if (slant) a = 1 - stick.axis; // 斜めは縦横を交互に踏んで進む
+    const go = q => { const [dx, dy] = way[q], n = c + dx + dy * W; if ((dx || dy) && S.tiles[n] === 1 && Sim.order(S, n)) { stick.axis = q; return true; } return false; };
+    if (!go(a) && Math.min(ax, ay) > Math.max(ax, ay) * .3) go(1 - a); // 壁に当たったら、倒している側の角へ滑り込む
+  }
+  function follow(dt) { const k = S.king; if (!stick.on || k.dead) return; const q = 1 - Math.exp(-6 * dt); cam.x += (vw / 2 - (k.x + .5) * cam.z - cam.x) * q; cam.y += (vh / 2 - (k.y + .5) * cam.z - cam.y) * q; clampCam(); }
+  function steer() { if (stick.on) return steerStick(); const k = S.king; if (!held.size || k.dead) return; const [dx, dy] = DIR[[...held].at(-1)], c = k.to ?? Sim.cell(k), n = c + dx + dy * W; if (Math.hypot(k.x - c % W, k.y - (c / W | 0)) < .25 && S.tiles[n] === 1) Sim.order(S, n); const m = vw * .2, sx = cam.x + k.x * cam.z, sy = cam.y + k.y * cam.z; if (sx < m || sx > vw - m || sy < vh * .2 || sy > vh * .8) look(k.x, k.y); }
   document.addEventListener('visibilitychange', () => { if (document.hidden && S) { persist(); paused = true; hud(); } });
 
   // ---------- 演出 ----------
@@ -346,7 +370,7 @@
     requestAnimationFrame(frame); const dt = Math.min(.1, Math.max(0, (ts - last) / 1000)); last = ts; now += dt; shake = Math.max(0, shake - dt); if (!S) return poster();
     if (!paused && modal.hidden && !S.over) {
       const DT = speed > 1 ? 1 / 30 : 1 / 60, t0 = performance.now(); acc = Math.min(acc + dt * speed, .3);
-      while (acc >= DT && !S.over) { steer(); Sim.step(S, DT); acc -= DT; if (performance.now() - t0 > 24) { acc = 0; break; } } // 重いときは時間を遅らせて操作感を守る
+      follow(dt); while (acc >= DT && !S.over) { steer(); Sim.step(S, DT); acc -= DT; if (performance.now() - t0 > 24) { acc = 0; break; } } // 重いときは時間を遅らせて操作感を守る
       if ((keep += dt) > 10) { keep = 0; persist(); }
     }
     if (S.fx.length) effects(); if (!S) return;
