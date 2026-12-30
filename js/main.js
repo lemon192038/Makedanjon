@@ -5,7 +5,7 @@
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   let S = null, tool = 'dig', tab = 'work', sel = null, moving = null, aim = null, speed = 1, paused = false, undo = [], diff = 'normal';
   let hover = null, parts = [], texts = [], rings = [], shake = 0, now = 0, trail = [], trailVer = -1, saved = null;
-  const cam = { x: 0, y: 0, z: 32 }; let vw = 1, vh = 1, dpr = 1;
+  const cam = { x: 0, y: 0, z: 32 }; let vw = 1, vh = 1, dpr = 1, ready = false;
 
   // ---------- 保存 ----------
   try { saved = localStorage.getItem(KEY); } catch {}
@@ -203,8 +203,8 @@
     const r = cv.getBoundingClientRect(); if (!r.width) return;
     const full = Math.abs(cam.z - minZ()) < .01; vw = r.width; vh = r.height; dpr = Math.min(2, devicePixelRatio || 1);
     cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr); if (full) cam.z = minZ(); clampCam();
+    if (ready) S ? scene() : poster(); // 寸法変更で消えた画面をすぐ描き直す(ちらつき防止)
   }
-  new ResizeObserver(resize).observe(cv);
   $('zin').onclick = () => zoom(1.35); $('zout').onclick = () => zoom(1 / 1.35); $('zfit').onclick = () => fit();
   $('undo').onclick = doUndo; $('menu').onclick = menu;
   $('speed').onclick = () => { speed = speed % 3 + 1; draw(); }; $('pause').onclick = () => { paused = !paused; draw(); };
@@ -418,6 +418,7 @@
     if (S.fx.length) effects();
     scene();
   }
+  ready = true; new ResizeObserver(resize).observe(cv);
   icons($('hud')); title();
   // 公開ページの更新時に、準備中の状態を引き継ぐ
   const hot = window.claude?.hot; hot?.snapshot?.(() => ({ save: S ? saved : null })); hot?.ready?.(d => { const s = d?.save && Sim.load(d.save); if (s && !S) enter(s); });

@@ -33,6 +33,9 @@ const { chromium } = require('playwright'), path = require('path'), out = proces
     const cdp = await c.newCDPSession(p), [mx, my] = await pos(8, 8), z0 = await st(() => __game.cam.z), T = d => [{ x: mx - d, y: my, id: 1 }, { x: mx + d, y: my, id: 2 }];
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: T(20) }); for (const d of [30, 45, 60]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: T(d) }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     ok(await st(() => __game.cam.z) > z0 * 1.4 && await floors() === f0, name + ' ピンチ拡大(誤掘りなし)');
+    // 寸法変更の直後(次フレームの前)でも地図が消えていないこと
+    ok(await st(() => new Promise(r => { const v = document.getElementById('cv'), q = document.getElementById('panel'); q.style.paddingTop = '40px'; q.style.paddingLeft = '40px';
+      new ResizeObserver((_, o) => { o.disconnect(); r(v.getContext('2d').getImageData(v.width >> 1, v.height >> 1, 1, 1).data[3] === 255); }).observe(v); })), name + ' リサイズ直後も描画済み');
     // 敗北 → この日からやり直し
     await p.tap('#go'); await st(() => { const S = __game.S; S.core = 1; S.run.king.dead = 1e9; S.run.mons = []; });
     await p.waitForSelector('[data-a=retry]', { timeout: 60000 }); await p.tap('[data-a=retry]');
