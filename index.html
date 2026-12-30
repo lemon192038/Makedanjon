@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>魔王のダンジョン工房</title>
-<meta name="claude:search" content="魔王となって地下迷宮を作る、2D見下ろし形のダンジョン経営・タワーディフェンスゲーム。通路を掘り、罠・施設・魔物を配置し、攻めてくる勇者たちを魔王自身も操作して迎え撃つ。深紅と骨色の手描き風キャラクター。dungeon keeper, tower defense, demon lord game.">
+<meta name="claude:search" content="魔王となって広大な地下世界を開拓する、2D見下ろし形のリアルタイム迷宮経営ゲーム。インプに掘らせ、鉱脈と天然ダンジョンを見つけ、魔物を隷属させ、宝箱や悪評が呼ぶ冒険者や軍を迎え撃つ。深紅と骨色の手描き風キャラクター。dungeon keeper, dungeon management, demon lord simulation game.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#a3182c">
@@ -15,15 +15,19 @@
   <header id="hud">
     <b id="day"></b>
     <span class="stat"><canvas data-i="sell"></canvas><span id="gold"></span></span>
-    <span class="stat" title="魔物枠"><canvas data-i="summon"></canvas><span id="cap"></span></span>
+    <span class="stat"><canvas data-i="altar"></canvas><span id="mana"></span></span>
+    <span class="stat"><canvas data-i="summon"></canvas><span id="cap"></span></span>
+    <span id="danger"><span id="dTxt"></span><i class="bar"><i id="dBar"></i></i></span>
     <span class="core"><span>魔王核</span><i class="bar"><i id="coreBar"></i></i><span id="coreTxt"></span></span>
     <span class="btns">
-      <button id="undo">戻す</button><button id="speed">×1</button><button id="pause">停止</button><button id="menu">メニュー</button>
+      <button id="power" hidden></button><button id="speed">×1</button><button id="pause">停止</button><button id="menu">メニュー</button>
     </span>
   </header>
   <main id="stage"><canvas id="cv" aria-label="ダンジョンの地図"></canvas>
+    <canvas id="mini" width="192" height="144" aria-label="全体図。タップで移動"></canvas>
     <p id="guide" hidden></p><p id="toast" role="status"></p><div id="banner"></div>
-    <div id="zoom"><button id="zin" aria-label="拡大">＋</button><button id="zout" aria-label="縮小">－</button><button id="zfit">全体</button></div>
+    <div id="zoom"><button id="zin" aria-label="拡大">＋</button><button id="zout" aria-label="縮小">－</button><button id="zfit">玉座</button></div>
+    <div id="spells"></div>
   </main>
   <aside id="panel"></aside>
 </div>

@@ -1,461 +1,471 @@
-// ゲームロジック本体。DOM・描画に依存しない(node でテストできる)。
-// 状態 S のうち S.run だけが戦闘中の一時データで、保存対象外。
+// ゲームの規則。DOM・描画に依存しない(node でテストできる)。
+// 状態 S は丸ごと保存できる JSON。fx / fields / ver / shots だけが一時データ(列挙されない)。
 const Sim = (() => {
   const D = typeof DATA !== 'undefined' ? DATA : require('./data.js');
-  const { W, H } = D, INF = 1e6, N4 = [[0, 1], [1, 0], [0, -1], [-1, 0]];
-  const T = { ROCK: 0, FLOOR: 1, BED: 2, GOLD: 3, MANA: 4 };
-  const at = (x, y) => y * W + x, inb = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
-  const ENT = at(...D.ENTRANCE), THR = at(...D.THRONE);
+  const { W, H } = D, N = W * H, INF = 1e6, N4 = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+  const T = { ROCK: 0, FLOOR: 1, BED: 2, GOLD: 3, MANA: 4, GEM: 5, WATER: 6, LAVA: 7, WALL: 8 };
+  const at = (x, y) => y * W + x, inb = (x, y) => x >= 0 && y >= 0 && x < W && y < H, pos = i => ({ x: i % W, y: i / W | 0 });
+  const THR = at(...D.THRONE), GATE = 2; // GATE: 入口の門がある行
   const cell = u => at(Math.round(u.x), Math.round(u.y));
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const rng = s => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.random() * a.length | 0];
 
-  // ---------- 生成・保存 ----------
+  // ---------- 世界の生成 ----------
   function create(diff = 'normal', seed = Math.random() * 1e9 | 0) {
-    const r = rng(seed), tiles = Array(W * H).fill(T.ROCK);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const v = r();
-      tiles[at(x, y)] = !x || !y || x === W - 1 || y === H - 1 ? T.BED : v < .055 ? T.GOLD : v < .075 ? T.MANA : v < .1 ? T.BED : T.ROCK;
+    const r = rng(seed), ri = (a, b) => a + Math.floor(r() * (b - a + 1)), tiles = Array(N).fill(T.ROCK);
+    const S = { v: 2, seed, diff, t: 0, day: 1, gold: D.DIFF[diff].gold, mana: 60, danger: 0, fame: 0, policy: 'kill', tiles, seen: Array(N).fill(0), objs: {}, jobs: {}, imps: [], units: [], foes: [],
+      king: { king: 1, x: D.THRONE[0], y: D.THRONE[1] - 1, hp: D.KING.hp, max: D.KING.hp, cd: 0, dest: null, dead: 0, face: 1, lv: 1, xp: 0, perks: {} }, pend: 0, core: 500, over: false,
+      ents: [], lairs: [], wait: [], incoming: [], grps: {}, prisoners: [], corpses: 0, bosses: [], goals: {}, cds: {},
+      clock: { stray: .3, adv: .9, bounty: 1, army: 1, thief: 1, trade: .7, wander: .6 }, stats: { kills: 0, bosses: 0, escaped: 0, captured: 0, tamed: 0, dug: 0, stolen: 0 }, log: [], uid: 1, unpaid: false, last: {} };
+    const put = (x, y, t, only) => { if (x > 0 && y > 0 && x < W - 1 && y < H - 1 && (only == null || tiles[at(x, y)] === only)) tiles[at(x, y)] = t; };
+    const blob = (cx, cy, n, t, only) => { let x = cx, y = cy; for (let i = 0; i < n; i++) { put(x, y, t, only); const [a, b] = N4[ri(0, 3)]; x = clamp(x + a, cx - 5, cx + 5); y = clamp(y + b, cy - 4, cy + 4); } };
+    const cave = (cx, cy, R) => { for (let k = 0; k < 7; k++) { const a = r() * 7, q = k ? R * .55 : 0, x0 = cx + Math.cos(a) * q, y0 = cy + Math.sin(a) * q * .8, rr = R * (.4 + r() * .25); for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) if (Math.hypot(cx + x - x0, cy + y - y0) < rr) put(cx + x, cy + y, T.FLOOR); } };
+    for (let i = 0; i < 9; i++) blob(ri(6, W - 7), ri(26, H - 6), 60, i % 2 ? T.LAVA : T.WATER);
+    for (let i = 0; i < 55; i++) blob(ri(3, W - 4), ri(5, H - 4), ri(3, 9), T.BED, T.ROCK);
+    // 鉱脈は深いほど大きい
+    for (let i = 0; i < 74; i++) { const y = ri(5, H - 4); blob(ri(3, W - 4), y, ri(5, 9 + y / 5 | 0), T.GOLD, T.ROCK); }
+    for (let i = 0; i < 26; i++) blob(ri(3, W - 4), ri(8, H - 4), ri(3, 8), T.MANA, T.ROCK);
+    for (let i = 0; i < 20; i++) blob(ri(3, W - 4), ri(34, H - 4), ri(2, 6), T.GEM, T.ROCK);
+    for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) if (!x || y < 3 || x === W - 1 || y === H - 1) tiles[at(x, y)] = T.BED;
+    const mouth = (x, known) => { for (let y = 0; y < 3; y++) for (let k = -1; k < 2; k++) tiles[at(x + k, y)] = T.FLOOR; S.ents.push({ x, w: 3, closed: false, lv: 1, hp: 1200, known, cd: 0 }); };
+    const [tx, ty] = D.THRONE;
+    for (const l of D.LAIR) {
+      const lx = l.x + ri(-2, 2), ly = clamp(l.y + ri(-2, 2), 11, H - 8), L = { ...l, x: lx, y: ly, id: S.lairs.length, state: 'hidden', t: 0 }; S.lairs.push(L);
+      if (l.maze) {
+        const w = 6, h = 4, x0 = lx - w, y0 = ly - h, seen = new Set(), st = [[0, 0]]; for (let y = -1; y <= h * 2 + 1; y++) for (let x = -1; x <= w * 2 + 1; x++) put(x0 + x, y0 + y, T.ROCK); seen.add('0,0'); put(x0, y0, T.FLOOR);
+        while (st.length) { const [x, y] = st.at(-1), o = N4.filter(([a, b]) => x + a >= 0 && y + b >= 0 && x + a <= w && y + b <= h && !seen.has([x + a, y + b] + '')); if (!o.length) { st.pop(); continue; } const [a, b] = o[ri(0, o.length - 1)]; seen.add([x + a, y + b] + ''); put(x0 + x * 2 + a, y0 + y * 2 + b, T.FLOOR); put(x0 + (x + a) * 2, y0 + (y + b) * 2, T.FLOOR); st.push([x + a, y + b]); }
+        for (let y = -1; y < 2; y++) for (let x = -1; x < 2; x++) put(lx + x, ly + y, T.FLOOR);
+      } else cave(lx, ly, l.r);
+      if (l.mouth) { mouth(lx, false); for (let y = 3; y <= ly; y++) put(lx, y, T.FLOOR); }
+      S.objs[at(lx, ly)] = { k: 'den', lv: 1, paid: 0, lair: L.id };
+      const f = localFloor(tiles, at(lx, ly), l.maze ? 18 : 6).filter(i => i !== at(lx, ly)); L.spots = f.length;
+      S.objs[f[f.length - 1]] = { k: 'cache', lv: 1, paid: 0, gold: l.loot, mana: 15 + l.lv * 8 };
+      for (let n = 0; n < l.n; n++) addUnit(S, l.k, 'wild', n ? f[ri(0, f.length - 2)] : f[0], { lv: l.lv + (n ? 0 : 2), lair: L.id, lead: n ? 0 : 1 });
     }
-    const carve = (x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) tiles[at(x, y)] = T.FLOOR; };
-    carve(3, 0, 3, 5); carve(3, 5, 12, 5); carve(11, 5, 13, 8); carve(12, 8, 12, 10); carve(12, 10, 20, 10); carve(20, 10, 20, 13); carve(18, 13, 22, 15);
-    const S = { v: 1, seed, diff, day: 1, phase: 'build', gold: D.DIFF[diff].gold, tiles, objs: {}, mons: [], uid: 1,
-      core: 500, king: { lv: 1, xp: 0, perks: {} }, pend: 0, endless: false, stats: { kills: 0, bosses: 0, stolen: 0 }, report: null };
-    return init(S);
+    // 小洞窟: 秘宝・はぐれ魔物・遺構
+    for (let n = 0, g = 0; n < 13 && g < 300; g++) {
+      const x = ri(5, W - 6), y = ri(9, H - 6); if (S.lairs.some(l => Math.hypot(l.x - x, l.y - y) < l.r + 6) || (Math.abs(x - tx) < 7 && y < ty + 6)) continue;
+      cave(x, y, 2); put(x, y, T.FLOOR); const i = at(x, y), f = localFloor(tiles, i, 3), dp = y / H; n++;
+      const o = n % 3; S.objs[i] = o === 0 ? { k: r() < .5 ? 'spring' : 'altar', lv: 1, paid: 0 } : { k: 'cache', lv: 1, paid: 0, gold: Math.round(50 + dp * 260), mana: 20 };
+      if (o < 2 && f.length > 1) addUnit(S, pick2(r, dp < .35 ? ['slime', 'goblin', 'bat'] : dp < .65 ? ['skeleton', 'orc', 'bat'] : ['orc', 'warlock', 'minotaur']), 'wild', f[1], { lv: 1 + Math.round(dp * 5) });
+    }
+    const pre = [];
+    mouth(tx, true); for (let y = 3; y < ty; y++) pre.push(at(tx, y)); for (let y = ty - 2; y <= ty + 1; y++) for (let x = tx - 2; x <= tx + 2; x++) pre.push(at(x, y));
+    for (const i of pre) tiles[i] = T.FLOOR;
+    // 最初の一歩になる鉱脈を必ず近くに置き、玉座の周りは掘れない岩盤をなくす
+    for (let y = 3; y < ty + 5; y++) for (let x = tx - 9; x <= tx + 9; x++) if (tiles[at(x, y)] === T.BED) tiles[at(x, y)] = T.ROCK;
+    for (const [x, y] of [[tx - 5, 9], [tx - 6, 9], [tx - 6, 10], [tx + 6, 13], [tx + 7, 13], [tx + 7, 12]]) tiles[at(x, y)] = T.GOLD;
+    init(S); for (const i of pre) reveal(S, i, 5); for (let y = 0; y < 3; y++) reveal(S, at(tx, y), 4);
+    for (let i = 0; i < 3; i++) addImp(S);
+    say(S, '魔王の間が目覚めた。まだ誰もこの地を知らない'); return S;
   }
+  const pick2 = (r, a) => a[Math.floor(r() * a.length)];
+  function localFloor(tiles, c, R) { const q = [c], d = new Map([[c, 0]]); for (let h = 0; h < q.length; h++) { const { x, y } = pos(q[h]); if (d.get(q[h]) >= R) continue; for (const [a, b] of N4) { const n = at(x + a, y + b); if (inb(x + a, y + b) && tiles[n] === T.FLOOR && !d.has(n)) { d.set(n, d.get(q[h]) + 1); q.push(n); } } } return q; }
   function init(S) {
-    Object.defineProperty(S, 'run', { value: null, writable: true, configurable: true, enumerable: false });
-    Object.defineProperty(S, 'fx', { value: [], writable: true, configurable: true, enumerable: false });
-    Object.defineProperty(S, 'fields', { value: new Map(), writable: true, configurable: true, enumerable: false });
-    Object.defineProperty(S, 'ver', { value: 1, writable: true, configurable: true, enumerable: false });
+    for (const [k, v] of [['fx', []], ['fields', new Map()], ['ver', 1], ['shots', []], ['dirty', []]]) Object.defineProperty(S, k, { value: v, writable: true, configurable: true, enumerable: false });
     return S;
   }
-  const save = S => JSON.stringify(S);
+  const save = S => JSON.stringify(S, (k, v) => k === 'st' || k === 'to' ? undefined : v);
   function load(txt) {
     try {
       const S = JSON.parse(txt);
-      if (!S || S.v !== 1 || !Array.isArray(S.tiles) || S.tiles.length !== W * H || !D.DIFF[S.diff] || !S.king || !Array.isArray(S.mons)) return null;
-      return init(S);
+      if (S?.v === 1 && D.DIFF[S.diff] && S.king) { // 旧版(20日制)の記録: 魔王の力と資金を新しい世界へ引き継ぐ
+        const Q = create(S.diff, S.seed); Q.king.lv = S.king.lv | 0 || 1; Q.king.xp = 0; for (const k in S.king.perks) if (D.PERK[k]) Q.king.perks[k] = S.king.perks[k]; Q.pend = S.pend | 0; Q.gold += Math.min(1500, S.gold | 0); Q.core = coreMax(Q); Q.king.hp = Q.king.max = kingStat(Q).hp; say(Q, '以前の魔王の力を受け継いだ'); return Q;
+      }
+      if (!S || S.v !== 2 || !Array.isArray(S.tiles) || S.tiles.length !== N || S.seen?.length !== N || !D.DIFF[S.diff] || !S.king || !['units', 'foes', 'imps', 'ents', 'lairs', 'wait', 'incoming', 'prisoners'].every(k => Array.isArray(S[k]))) return null;
+      init(S); for (const u of S.units) u.st = monStat(S, u); for (const f of S.foes) f.st = foeStat(S, f); return S;
     } catch { return null; }
   }
-  const changed = S => { S.ver++; S.fields.clear(); };
+  const changed = (S, i) => { S.ver++; S.fields.clear(); if (i != null) S.dirty.push(i); };
   const perk = (S, k) => S.king.perks[k] || 0;
   const emit = (S, t, o) => { if (S.fx.length < 400) S.fx.push({ t, ...o }); };
+  const say = (S, m, hot) => { S.log.unshift({ d: S.day, m, hot: hot ? 1 : 0 }); S.log.length = Math.min(S.log.length, 14); emit(S, 'say', { m, hot }); };
+  function reveal(S, i, R) { const { x, y } = pos(i); let n = 0; for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) if (a * a + b * b <= R * R + 1 && inb(x + a, y + b)) { const k = at(x + a, y + b); if (!S.seen[k]) { S.seen[k] = 1; S.dirty.push(k); n++; } } return n; }
 
   // ---------- 派生値 ----------
-  const count = (S, k) => Object.values(S.objs).reduce((n, o) => n + (o.k === k), 0);
-  const price = (S, k) => D.MON[k] ? Math.round(D.MON[k].cost * (1 + .08 * S.mons.filter(m => m.k === k).length))
-    : Math.round(D.OBJ[k].cost * (1 + .07 * count(S, k)));
-  const cap = S => Object.values(S.objs).reduce((n, o) => n + (o.k === 'nest' ? 1 + 2 * o.lv : 0), 4 + 2 * perk(S, 'cap'));
-  const capUsed = S => S.mons.reduce((n, m) => n + D.MON[m.k].cap, 0);
+  const objs = (S, k) => Object.keys(S.objs).filter(i => S.objs[i].k === k && S.seen[i]).map(i => S.objs[i]), count = (S, k) => objs(S, k).length;
+  const mine = S => S.units.filter(u => u.side === 'mine' && !u.temp);
+  const price = (S, k) => k === 'imp' ? Math.round(D.IMP * (1 + .4 * (S.imps.length - 3))) : D.MON[k] ? Math.round(D.MON[k].cost * (1 + .06 * mine(S).filter(m => m.k === k).length)) : Math.round(D.OBJ[k].cost * (1 + (k === 'nest' ? .15 : .05) * count(S, k)));
+  const owned = S => S.lairs.filter(l => l.state === 'owned');
+  const unlocked = (S, k) => D.MON[k] ? !D.MON[k].hide && (S.king.lv >= D.MON[k].lv || owned(S).some(l => l.k === k)) : S.king.lv >= D.OBJ[k].lv;
+  const cap = S => Math.min(60, objs(S, 'nest').reduce((n, o) => n + 1 + 2 * o.lv, 5 + 2 * perk(S, 'cap') + 3 * owned(S).length));
+  const capUsed = S => mine(S).reduce((n, m) => n + D.MON[m.k].cap, 0);
   const coreMax = S => 500 + 120 * perk(S, 'core');
-  const manaMax = S => Object.values(S.objs).reduce((n, o) => n + (o.k === 'altar' ? 15 * o.lv : 0), D.KING.mana + 20 * perk(S, 'mana'));
-  const manaRegen = S => (D.KING.regen + .35 * count(S, 'altar')) * (1 + .2 * perk(S, 'mana'));
-  const income = S => 45 + 6 * S.day + Object.values(S.objs).reduce((n, o) => n + (o.k === 'chest' ? 8 + 14 * o.lv : 0), 0);
-  const xpNeed = lv => 18 + 16 * lv;
+  const manaMax = S => objs(S, 'altar').reduce((n, o) => n + 20 * o.lv, D.KING.mana + 30 * perk(S, 'mana'));
+  const upkeep = S => Math.round(mine(S).reduce((n, m) => n + D.MON[m.k].cost * .07, 0));
+  const jail = S => objs(S, 'prison').reduce((n, o) => n + 3 * o.lv, 0);
+  const xpNeed = lv => 14 + 12 * lv;
+  const tier = S => D.TIER.findLast(t => S.danger >= t[0]);
+  const power = S => S.danger * .75 + Math.min(40, S.fame * .15) + Math.min(25, S.day * .5); // 来訪者の強さ
+  function pull(S) { // 宝の噂・名声・つながった天然ダンジョンが冒険者を呼ぶ
+    let n = Math.min(60, S.fame * .3); for (const o of objs(S, 'chest')) n += D.CHEST.pull[o.lv - 1]; for (const l of S.lairs) if (l.state === 'wild') n += 8; return n;
+  }
   const monStat = (S, m) => {
-    const b = D.MON[m.k], g = 1 + .2 * (m.lv - 1);
-    return { ...b, hp: Math.round(b.hp * g * (1 + .15 * perk(S, 'mhp'))), atk: b.atk * g * (1 + .12 * perk(S, 'matk')) };
+    const b = D.MON[m.k], g = (1 + .2 * (m.lv - 1)) * (m.lead ? 1.5 : 1), my = m.side === 'mine';
+    return { ...b, hp: Math.round(b.hp * g * (my ? 1 + .15 * perk(S, 'mhp') : 1)), atk: b.atk * (1 + .2 * (m.lv - 1)) * (m.lead ? 1.2 : 1) * (my ? 1 + .12 * perk(S, 'matk') : .8) };
   };
-  const kingStat = S => {
-    const b = D.KING, g = 1 + .1 * (S.king.lv - 1), q = 1 + .12 * perk(S, 'kspd');
-    return { ...b, hp: Math.round(b.hp * g * (1 + .25 * perk(S, 'khp'))), atk: b.atk * g * (1 + .3 * perk(S, 'katk')), spd: b.spd * q, rate: b.rate / q };
-  };
-  const objPower = (S, o) => 1 + .6 * (o.lv - 1);
-  const upCost = o => Math.round(D.OBJ[o.k].cost * (o.lv + .4));
+  const kingStat = S => { const b = D.KING, g = 1 + .1 * (S.king.lv - 1), q = 1 + .12 * perk(S, 'kspd'); return { ...b, hp: Math.round(b.hp * g * (1 + .25 * perk(S, 'khp'))), atk: b.atk * g * (1 + .3 * perk(S, 'katk')), spd: b.spd * q, rate: b.rate / q }; };
+  const foeStat = (S, f) => { const b = D.HERO[f.k], df = D.DIFF[S.diff], g = 1 + f.lv * .016; return { ...b, hp: Math.round(b.hp * df.hp * g), atk: b.atk * df.atk * (1 + f.lv * .009) * (f.rage ? 1.35 : 1) }; };
+  const objPower = o => 1 + .6 * (o.lv - 1);
+  const upCost = o => o.k === 'chest' ? [130, 320][o.lv - 1] : Math.round(D.OBJ[o.k].cost * (o.lv + .4));
   const reviveCost = m => Math.round(D.MON[m.k].cost * .25);
+  const refund = (S, o) => S.t - (o.born ?? -99) < 12 ? o.paid : Math.floor(o.paid * .7);
+  const gateMax = e => 500 + 700 * e.lv;
+  const gateUp = e => 80 * e.lv * e.lv;
 
   // ---------- 経路 ----------
-  // prof: m=魔物/魔王  h=侵入者  t=盗賊(罠を避ける)  d=坑夫(岩を掘る)
-  function field(S, goal, prof) {
-    const key = goal + prof; let f = S.fields.get(key); if (f) return f;
-    f = new Float32Array(W * H).fill(INF); f[goal] = 0;
-    const q = [goal];
+  // prof: m=魔物/魔王  h=侵入者  t=盗賊(罠を避ける)  d=壁を掘ってでも進む
+  const entAt = (S, i) => (i / W | 0) === GATE ? S.ents.find(e => Math.abs(e.x - i % W) <= 1) : undefined;
+  const sameZone = i => (i / W | 0) <= GATE;
+  function field(S, goal, prof, lim = INF) {
+    const key = goal + prof + (lim < INF ? lim : ''); let f = S.fields.get(key); if (f) return f;
+    if (S.fields.size > 260) S.fields.delete(S.fields.keys().next().value);
+    f = new Float32Array(N).fill(INF); f[goal] = 0; const q = [goal], tl = S.tiles, plain = prof === 'm';
     const enter = i => {
-      const t = S.tiles[i], o = S.objs[i];
-      if (t !== T.FLOOR) return prof === 'd' && t !== T.BED ? 4 : INF;
-      if (prof === 'm' || !o) return 1;
-      return o.k === 'door' ? 5 : D.OBJ[o.k].tab === 'trap' ? (prof === 't' ? 5 : 2) : 1;
+      const t = tl[i];
+      if (t !== T.FLOOR) return prof === 'd' && t !== T.BED && t !== T.WATER && t !== T.LAVA ? 7 : INF;
+      if (plain) return 1;
+      const o = S.objs[i]; if (!o) return i < W * (GATE + 1) && entAt(S, i)?.closed ? 10 : 1;
+      return o.k === 'door' ? 5 : D.OBJ[o.k].tab === 'trap' && o.k !== 'ward' ? (prof === 't' ? 5 : 2) : 1;
     };
     for (let h = 0; h < q.length; h++) {
-      const c = q[h], cx = c % W, cy = c / W | 0, w = enter(c); if (w >= INF) continue;
-      for (const [dx, dy] of N4) {
-        if (!inb(cx + dx, cy + dy)) continue;
-        const n = at(cx + dx, cy + dy);
-        if (enter(n) < INF && f[c] + w < f[n]) { f[n] = f[c] + w; q.push(n); }
+      const c = q[h], cx = c % W, w = plain ? 1 : enter(c); if (w >= INF || f[c] >= lim) continue; const v = f[c] + w;
+      for (let k = 0; k < 4; k++) {
+        const n = k === 0 ? c + W : k === 1 ? (cx < W - 1 ? c + 1 : -1) : k === 2 ? c - W : (cx > 0 ? c - 1 : -1);
+        if (n < 0 || n >= N || f[n] <= v) continue; if (enter(n) >= INF) continue; f[n] = v; q.push(n);
       }
     }
     S.fields.set(key, f); return f;
   }
-  function next(f, c) {
-    let b = -1, bv = f[c]; const x = c % W, y = c / W | 0;
-    for (const [dx, dy] of N4) if (inb(x + dx, y + dy)) { const n = at(x + dx, y + dy); if (f[n] < bv) { bv = f[n]; b = n; } }
-    return b;
-  }
-  function route(S) {
-    const f = field(S, THR, 'h'), out = [ENT]; let c = ENT;
-    while (c !== THR && out.length < W * H) { c = next(f, c); if (c < 0) break; out.push(c); }
-    return out;
-  }
+  function next(f, c) { let b = -1, bv = f[c]; const x = c % W, y = c / W | 0; for (const [dx, dy] of N4) if (inb(x + dx, y + dy)) { const n = at(x + dx, y + dy); if (f[n] < bv) { bv = f[n]; b = n; } } return b; }
+  function route(S, e = S.ents.at(-1)) { const f = field(S, THR, 'h'); let c = at(e.x, 0); const out = [c]; while (c !== THR && out.length < 900) { c = next(f, c); if (c < 0) break; out.push(c); } return out; }
+  const linked = (S, i) => field(S, THR, 'm')[i] < INF;
   function los(S, a, b, doors) {
     const n = Math.ceil(dist(a, b) * 4);
-    for (let i = 1; i < n; i++) {
-      const c = at(Math.round(a.x + (b.x - a.x) * i / n), Math.round(a.y + (b.y - a.y) * i / n));
-      if (S.tiles[c] !== T.FLOOR || (doors && S.objs[c]?.k === 'door')) return false;
-    }
+    for (let i = 1; i < n; i++) { const c = at(Math.round(a.x + (b.x - a.x) * i / n), Math.round(a.y + (b.y - a.y) * i / n)), t = S.tiles[c]; if ((t !== T.FLOOR && t !== T.WATER && t !== T.LAVA) || (doors && S.objs[c]?.k === 'door')) return false; }
     return true;
   }
+  const near = (S, u, list, r, doors) => { let b = null, bd = r; for (const v of list) { if (Math.abs(v.x - u.x) > bd || Math.abs(v.y - u.y) > bd) continue; const d = dist(u, v); if (d <= bd && los(S, u, v, doors)) { bd = d; b = v; } } return b; };
 
-  // ---------- 建築 ----------
-  // 失敗時は理由の文字列、成功時は null を返す。
-  const reserved = i => { const x = i % W, y = i / W | 0; return i === ENT || i === ENT + W || (Math.abs(x - D.THRONE[0]) < 2 && Math.abs(y - D.THRONE[1]) < 2); };
-  const monAt = (S, i) => S.mons.find(m => m.home === i);
-  const pay = (S, n) => { if (S.gold < n) return 'ゴールドが足りない'; S.gold -= n; return null; };
-  const dirty = S => S.phase !== 'build' ? '準備中しかできない' : null;
-  function dig(S, i) {
-    if (dirty(S)) return dirty(S);
-    const t = S.tiles[i]; if (t === T.FLOOR) return 'すでに掘られている';
-    if (t === T.BED) return '硬い岩盤は掘れない';
-    const x = i % W, y = i / W | 0;
-    if (!N4.some(([a, b]) => inb(x + a, y + b) && S.tiles[at(x + a, y + b)] === T.FLOOR)) return '通路の隣から掘ろう';
-    const e = pay(S, D.DIG); if (e) return e;
-    S.tiles[i] = T.FLOOR; changed(S);
-    let gain = 0;
-    if (t === T.GOLD) gain = 30; if (t === T.MANA) gain = 60;
-    S.gold += gain; emit(S, 'dig', { x, y, gain });
-    return null;
-  }
-  function fill(S, i) {
-    if (dirty(S)) return dirty(S);
-    if (S.tiles[i] !== T.FLOOR) return '埋める通路がない';
+  // ---------- 工事(インプに指示する) ----------
+  const DIGGABLE = [T.ROCK, T.GOLD, T.MANA, T.GEM];
+  const reserved = i => { const { x, y } = pos(i); return y <= GATE + 1 || (Math.abs(x - D.THRONE[0]) < 2 && Math.abs(y - D.THRONE[1]) < 2); };
+  const monAt = (S, i) => S.units.find(m => m.side === 'mine' && !m.temp && m.home === i);
+  function jobErr(S, k, i) {
+    if (k === 'dig') { if (S.tiles[i] === T.FLOOR) return 'すでに通路になっている'; if (S.seen[i] && !DIGGABLE.includes(S.tiles[i])) return { [T.WATER]: '地下湖は掘れない', [T.LAVA]: '溶岩は掘れない' }[S.tiles[i]] || '硬い岩盤は掘れない'; const y = i / W | 0; if (y < 3 || y >= H - 1 || i % W < 1 || i % W >= W - 1) return 'ここは掘れない'; return null; }
+    if (S.tiles[i] !== T.FLOOR || !S.seen[i]) return '埋める通路がない';
     if (reserved(i)) return '入口と玉座の周りは埋められない';
-    if (S.objs[i] || monAt(S, i)) return '先に置いてある物をどかそう';
-    if (S.gold < D.FILL) return 'ゴールドが足りない';
-    // すべての床が玉座とつながったままであること(孤立した部屋を作らない)
-    S.tiles[i] = T.ROCK; changed(S);
-    const f = field(S, THR, 'm');
-    if (S.tiles.some((t, k) => t === T.FLOOR && f[k] >= INF)) { S.tiles[i] = T.FLOOR; changed(S); return '通路がふさがってしまう'; }
-    S.gold -= D.FILL; emit(S, 'fill', { x: i % W, y: i / W | 0 });
-    return null;
+    return S.objs[i] || monAt(S, i) ? '先に置いてある物をどかそう' : null;
   }
+  function job(S, k, i, on = true) { if (!on) { delete S.jobs[i]; return null; } const e = jobErr(S, k, i); if (!e) S.jobs[i] = k; return e; }
+  function addImp(S) { S.imps.push({ id: S.uid++, k: 'imp', x: D.THRONE[0] + S.imps.length % 3 - 1, y: D.THRONE[1] + 1, job: null, w: 0, cd: 0, face: 1 }); }
+  function hireImp(S) { if (S.imps.length >= 12) return 'インプは12体まで'; const e = pay(S, price(S, 'imp')); if (!e) addImp(S); return e; }
+  function openCavern(S, i) { // 隠れた空洞に突き当たったら全体を明らかにする
+    const q = [i], vis = new Set(q); for (let h = 0; h < q.length && h < 700; h++) { reveal(S, q[h], 2); const { x, y } = pos(q[h]); for (const [a, b] of N4) { const n = at(x + a, y + b); if (inb(x + a, y + b) && S.tiles[n] === T.FLOOR && !vis.has(n)) { vis.add(n); q.push(n); } } }
+    let named = false;
+    for (const l of S.lairs) if (l.state === 'hidden' && vis.has(at(l.x, l.y))) { l.state = 'wild'; named = true; const e = S.ents.find(e => !e.known && e.x === l.x); if (e) e.known = true; say(S, `天然ダンジョン「${l.name}」を発見した${e ? '。地上への裂け目もある' : ''}`, 1); emit(S, 'found', { x: l.x, y: l.y }); }
+    if (!named) say(S, '小さな洞窟を掘り当てた');
+  }
+  function digDone(S, i, foe) {
+    const t = S.tiles[i], { x, y } = pos(i), was = field(S, THR, 'm'); S.tiles[i] = T.FLOOR; delete S.jobs[i]; changed(S, i); if (!foe) S.stats.dug++;
+    let g = 0, m = 0; if (!foe) { if (t === T.GOLD) g = 22 + (y / 6 | 0); if (t === T.GEM) g = 85; if (t === T.MANA) m = 14; }
+    S.gold += g; S.mana = Math.min(manaMax(S), S.mana + m); emit(S, foe ? 'breach' : 'dig', { x, y, g, m });
+    if (!S.objs[i]) for (const [a, b] of N4) if (inb(x + a, y + b)) { const n = at(x + a, y + b); if (S.tiles[n] === T.FLOOR && was[n] >= INF && linked(S, n)) openCavern(S, n); }
+    reveal(S, i, 4);
+  }
+  function stepImp(S, u, dt) {
+    if (u.job != null && !S.jobs[u.job]) { u.job = null; u.w = 0; }
+    if (u.job == null) {
+      if ((u.cd -= dt) > 0) return; u.cd = .35; const c = cell(u);
+      if (!linked(S, c)) { u.x = D.THRONE[0]; u.y = D.THRONE[1] + 1; u.to = null; return; }
+      let any = false; for (const _ in S.jobs) { any = true; break; }
+      if (!any) { if (dist(u, S.imps[0]) > 40 || Math.random() < .12) { const f = localFloor(S.tiles, c, 2); u.idle = pick(f); } if (u.idle != null) walk(S, u, field(S, u.idle, 'm', 6), .35, .8); return; }
+      const taken = new Set(S.imps.map(p => p.job)), q = [c], vis = new Set(q);
+      find: for (let h = 0; h < q.length; h++) { const { x, y } = pos(q[h]); for (const [a, b] of N4) { const n = at(x + a, y + b); if (!inb(x + a, y + b) || vis.has(n)) continue; vis.add(n); if (S.jobs[n] && !taken.has(n)) { u.job = n; u.from = q[h]; break find; } if (S.tiles[n] === T.FLOOR) q.push(n); } }
+      if (u.job == null) return;
+    }
+    const c = cell(u); if (c !== u.from || u.to != null) { if (!walk(S, u, field(S, u.from, 'm'), dt, 3.4)) { u.job = null; u.to = null; } return; }
+    const k = S.jobs[u.job], p = pos(u.job); u.w += dt * (1 + .03 * S.king.lv); u.atkT = S.t - (S.t * 3 % 1) * .3; if (Math.abs(p.x - u.x) > .1) u.face = Math.sign(p.x - u.x);
+    if (u.w < (k === 'fill' ? 1 : S.tiles[u.job] === T.ROCK ? 1.1 : 2)) return;
+    const i = u.job; u.w = 0; u.job = null; u.cd = 0;
+    if (k === 'dig') { if (jobErr(S, 'dig', i) || !DIGGABLE.includes(S.tiles[i])) delete S.jobs[i]; else digDone(S, i); return; }
+    if (jobErr(S, 'fill', i)) { delete S.jobs[i]; return; }
+    if (S.gold < D.FILL || [S.king, ...S.units, ...S.foes, ...S.imps].some(q => !q.down && !q.dead && Math.abs(q.x - p.x) < 1 && Math.abs(q.y - p.y) < 1)) { u.cd = .8; return; }
+    S.gold -= D.FILL; S.tiles[i] = T.ROCK; delete S.jobs[i]; changed(S, i); emit(S, 'fill', p);
+  }
+
+  // ---------- 建築と魔物の管理 ----------
+  const pay = (S, n) => { if (S.gold < n) return 'ゴールドが足りない'; S.gold -= n; return null; };
   function spotErr(S, i) {
-    if (S.tiles[i] !== T.FLOOR) return '床の上に置こう';
+    if (S.tiles[i] !== T.FLOOR || !S.seen[i]) return '床の上に置こう';
     if (reserved(i)) return '入口と玉座の周りには置けない';
     if (S.objs[i] || monAt(S, i)) return 'すでに何かある';
-    return null;
+    return linked(S, i) ? null : '魔王の間とつながっていない';
   }
+  function addUnit(S, k, side, i, o = {}) { const u = { id: S.uid++, k, side, lv: 1, xp: 0, ...pos(i), home: i, cd: 0, face: 1, down: 0, ...o }; u.st = monStat(S, u); u.hp = u.max = u.st.hp; S.units.push(u); return u; }
   function place(S, k, i) {
-    let e = dirty(S) || spotErr(S, i); if (e) return e;
-    const d = D.MON[k] || D.OBJ[k]; if (S.day < d.day) return `${d.day}日目に解放`;
+    if (!unlocked(S, k)) return D.MON[k] ? `魔王Lv${D.MON[k].lv}か、巣の支配で解放` : `魔王Lv${D.OBJ[k].lv}で解放`;
+    const d = D.MON[k] || D.OBJ[k], c = price(S, k); let e = spotErr(S, i); if (e) return e;
     if (D.MON[k] && capUsed(S) + d.cap > cap(S)) return '魔物枠が足りない。巣穴を増やそう';
-    const c = price(S, k); if (e = pay(S, c)) return e;
-    if (D.MON[k]) S.mons.push({ id: S.uid++, k, lv: 1, xp: 0, home: i, paid: c, down: false });
-    else { S.objs[i] = { k, lv: 1, paid: c }; changed(S); }
-    emit(S, 'place', { x: i % W, y: i / W | 0 });
-    return null;
+    if (e = pay(S, c)) return e;
+    if (D.MON[k]) addUnit(S, k, 'mine', i, { paid: c, born: S.t });
+    else { S.objs[i] = { k, lv: 1, paid: c, born: S.t, cd: 0 }; if (k === 'door') S.objs[i].hp = D.OBJ.door.hp; if (k === 'chest') S.objs[i].loot = D.CHEST.loot[0]; changed(S); }
+    emit(S, 'place', pos(i)); return null;
   }
-  function moveMon(S, id, i) {
-    const e = dirty(S) || spotErr(S, i); if (e) return e;
-    S.mons.find(m => m.id === id).home = i; emit(S, 'place', { x: i % W, y: i / W | 0 }); return null;
+  function moveMon(S, id, i) { const m = S.units.find(u => u.id === id); if (!m) return 'もういない'; const e = spotErr(S, i); if (e) return e; m.home = i; m.follow = 0; m.tgt = null; emit(S, 'place', pos(i)); return null; }
+  function upgrade(S, i) { const o = S.objs[i]; if (!o || o.lv >= 3 || D.OBJ[o.k].tab === 'wild') return 'これ以上強化できない'; const c = upCost(o), e = pay(S, c); if (e) return e; o.lv++; o.paid += c; if (o.k === 'door') o.hp = D.OBJ.door.hp * objPower(o); if (o.k === 'chest') o.loot = D.CHEST.loot[o.lv - 1]; emit(S, 'up', pos(i)); return null; }
+  function sellObj(S, i) { const o = S.objs[i]; if (!o || D.OBJ[o.k].tab === 'wild') return '売れない'; if (o.k === 'prison' && S.prisoners.length > jail(S) - 3 * o.lv) return '先に捕虜をどうにかしよう'; const g = refund(S, o); delete S.objs[i]; changed(S); S.gold += g; emit(S, 'gold', { ...pos(i), n: g }); return null; }
+  function sellMon(S, id) { const m = S.units.find(u => u.id === id); if (!m || m.side !== 'mine') return 'もういない'; const g = refund(S, { paid: m.paid || 0, born: m.born }); S.units = S.units.filter(u => u !== m); S.gold += g; emit(S, 'gold', { x: m.x, y: m.y, n: g }); return null; }
+  function rally(S, on) { for (const u of mine(S)) { u.follow = on ? 1 : 0; u.tgt = null; } }
+  // 弱った野生の魔物を従える。主を従えると巣ごと手に入る。
+  const tameCost = u => Math.round((14 + 10 * D.MON[u.k].cap + 3 * u.lv) * (u.lead ? 1.6 : 1));
+  function tame(S, id) {
+    const u = S.units.find(q => q.id === id && q.side === 'wild'); if (!u) return 'もういない'; if (!u.cow) return 'まず弱らせよう(体力35%以下)';
+    if (!u.lead && capUsed(S) + D.MON[u.k].cap > cap(S)) return '魔物枠が足りない。巣穴を増やそう'; const c = tameCost(u); if (S.mana < c) return '魔素が足りない'; S.mana -= c;
+    const lead = u.lead; join(S, u); emit(S, 'tame', { x: u.x, y: u.y }); say(S, `${D.MON[u.k].name}を隷属させた`);
+    if (lead) { const l = S.lairs[u.lair]; for (const w of S.units) if (w.side === 'wild' && w.lair === u.lair) join(S, w); takeLair(S, l); } return null;
   }
-  function upgrade(S, i) {
-    const o = S.objs[i]; if (dirty(S)) return dirty(S);
-    if (!o || o.lv >= 3) return 'これ以上強化できない';
-    const c = upCost(o), e = pay(S, c); if (e) return e;
-    o.lv++; o.paid += c; emit(S, 'up', { x: i % W, y: i / W | 0 }); return null;
-  }
-  function sell(S, i) {
-    if (dirty(S)) return dirty(S);
-    const m = monAt(S, i), o = S.objs[i]; if (!m && !o) return '売る物がない';
-    if (o?.k === 'nest' && capUsed(S) > cap(S) - 1 - 2 * o.lv) return '魔物枠が足りなくなる';
-    const g = Math.floor((m || o).paid * (m?.down ? .4 : .7));
-    if (m) S.mons = S.mons.filter(q => q !== m); else { delete S.objs[i]; changed(S); }
-    S.gold += g; emit(S, 'gold', { x: i % W, y: i / W | 0, n: g }); return null;
-  }
-  function revive(S, id) {
-    const m = S.mons.find(q => q.id === id); if (dirty(S)) return dirty(S);
-    if (!m?.down) return '倒れていない';
-    const e = pay(S, reviveCost(m)); if (e) return e;
-    m.down = false; emit(S, 'up', { x: m.home % W, y: m.home / W | 0 }); return null;
-  }
+  function join(S, u) { u.side = 'mine'; u.cow = 0; u.paid = Math.round(D.MON[u.k].cost * .5); u.lead = 0; u.tgt = null; if (S.objs[u.home] || monAt(S, u.home) !== u) { const f = localFloor(S.tiles, u.home, 5).find(i => !S.objs[i] && !S.units.some(q => q !== u && q.side === 'mine' && q.home === i)); if (f != null) u.home = f; } u.st = monStat(S, u); u.max = u.st.hp; u.hp = Math.max(u.hp, u.max * .5); S.stats.tamed++; }
+  function takeLair(S, l) { if (l.state === 'owned') return; l.state = 'owned'; l.t = 60; say(S, `「${l.name}」を支配下に置いた。${D.MON[l.k].name}を雇えるようになり、魔物枠+3`, 1); emit(S, 'level', { x: l.x, y: l.y }); goal(S, 'under', S.lairs.every(q => q.state === 'owned')); }
+  function goal(S, k, ok) { if (ok && !S.goals[k]) { S.goals[k] = S.day; say(S, `覇業達成「${D.GOAL[k].name}」`, 1); emit(S, 'goal', { k }); } }
+  // 捕虜
+  function ransom(S, n) { const p = S.prisoners[n]; if (!p) return 'もういない'; const g = Math.round(D.HERO[p.k].gold * 2.2 * (1 + p.lv * .015)); S.gold += g; S.fame += 2; S.prisoners.splice(n, 1); emit(S, 'gold', { ...pos(THR), n: g }); say(S, `${D.HERO[p.k].name}を身代金${g}Gで解放した`); return null; }
+  const corruptCost = S => Math.min(100, 40 + 4 * mine(S).filter(u => u.k === 'fallen').length);
+  function corrupt(S, n) { const p = S.prisoners[n]; if (!p) return 'もういない'; const c = corruptCost(S); if (S.mana < c) return `魔素が${c}必要`; if (capUsed(S) + 1 > cap(S)) return '魔物枠が足りない。巣穴を増やそう'; const i = freeSpot(S); if (i == null) return '置き場所がない'; S.mana -= c; S.prisoners.splice(n, 1); addUnit(S, 'fallen', 'mine', i, { skin: p.k, lv: clamp(Math.round(D.HERO[p.k].cost * 1.3 + p.lv / 25), 1, 8), paid: 40 }); emit(S, 'tame', pos(i)); say(S, `${D.HERO[p.k].name}が闇に堕ち、あなたに忠誠を誓った`); return null; }
+  const freeSpot = S => localFloor(S.tiles, THR, 8).find(i => !spotErr(S, i));
 
-  // ---------- ウェーブ ----------
-  function wave(S, day = S.day) {
-    const r = rng(S.seed + day * 7919), out = [], pool = Object.keys(D.HERO).filter(k => !D.HERO[k].boss && D.HERO[k].day <= day);
-    let b = 3.4 + day * 2.1 + Math.max(0, day - 10) * 1.1;
-    const boss = D.BOSS[day] || (day > 20 && day % 5 === 0 ? ['captain', 'sage', 'slayer', 'brave'][(day / 5 | 0) % 4] : null);
-    if (boss) b *= .65;
-    while (b >= 1) {
-      // 新しい種類ほど出やすくする
-      const ok = pool.filter(k => D.HERO[k].cost <= b + .4 && !(k === 'priest' && out.filter(q => q === k).length >= 1 + day / 8)), wt = ok.map(k => 1 + D.HERO[k].day * .35 - (k === 'villager' ? day * .05 : 0));
-      let v = r() * wt.reduce((a, c) => a + Math.max(.1, c), 0), j = 0;
-      while (j < ok.length - 1 && (v -= Math.max(.1, wt[j])) > 0) j++;
-      out.push(ok[j]); b -= D.HERO[ok[j]].cost;
+  // ---------- 入口 ----------
+  function setWidth(S, e, w) { if (S.foes.some(f => Math.round(f.y) === GATE && Math.abs(Math.round(f.x) - e.x) === 1)) return '門の下に人がいる'; e.w = w; for (const [k, need] of [[-1, 3], [1, 2]]) S.tiles[at(e.x + k, GATE)] = w >= need ? T.FLOOR : T.WALL; changed(S, at(e.x, GATE)); return null; }
+  function setGate(S, e, closed) { e.closed = closed; if (e.hp <= 0 && closed) { e.closed = false; return '門が壊れている。修理が必要'; } changed(S, at(e.x, GATE)); emit(S, 'gate', { x: e.x, y: GATE }); say(S, closed ? '入口を閉ざした' : '入口を開いた'); return null; }
+  function fixGate(S, e) { const up = e.hp >= gateMax(e); if (up && e.lv >= 4) return 'これ以上強化できない'; const c = up ? gateUp(e) : Math.ceil((gateMax(e) - Math.max(0, e.hp)) * .06), er = pay(S, c); if (er) return er; if (up) e.lv++; e.hp = gateMax(e); emit(S, 'up', { x: e.x, y: GATE }); return null; }
+
+  // ---------- 来訪者(不定期) ----------
+  const lvOf = S => power(S) * rnd(.8, 1.15);
+  function roster(S, budget, max, base) {
+    const L = power(S), pool = Object.keys(D.HERO).filter(k => { const h = D.HERO[k]; return !h.boss && !h.trade && !h.army && k !== 'thief' && h.lv <= L; }), out = [];
+    while (out.length < max && budget > 0) { const wt = pool.map(k => 1 + D.HERO[k].lv * .05 - (k === 'villager' ? L * .03 : 0)).map(v => Math.max(.05, v)); let v = Math.random() * wt.reduce((a, b) => a + b, 0), j = 0; while (j < pool.length - 1 && (v -= wt[j]) > 0) j++; let k = pool[j]; if (k === 'priest' && out.filter(q => q === k).length > 1) k = 'warrior'; out.push(k); budget -= D.HERO[k].cost; }
+    return out.length ? out : [base || 'villager'];
+  }
+  const openEnts = S => S.ents.filter(e => e.known && !e.closed);
+  // 隊を入口へ送る。role: loot=宝狙い / core=玉座狙い / trade=商い
+  function send(S, name, ks, role, o = {}) {
+    const hostile = role === 'core', es = openEnts(S), e = es.length ? pick(es) : hostile ? pick(S.ents.filter(q => q.known)) : null;
+    if (!e) { if (S.t - (S.last.shut ?? -99) > 60) { S.last.shut = S.t; say(S, `${name}が来たが、入口が閉じていて引き返した`); } S.fame = Math.max(0, S.fame - .5); return false; }
+    const id = S.uid++; S.grps[id] = { n: ks.length, dead: 0, name, role }; for (const k of ks) S.wait.push({ k, g: id, role, e: S.ents.indexOf(e), lv: lvOf(S), t: S.t, ...o });
+    emit(S, 'arrive', { x: e.x, y: 0, role }); return true;
+  }
+  const rates = S => { // 平均間隔(秒)。0 は来ない
+    const d = S.danger, A = pull(S), w = Math.max(0, ...openEnts(S).map(e => [.55, .8, 1][e.w - 1]));
+    return { stray: d < 50 ? 75 : 0, adv: A >= 6 ? clamp(4200 / (24 + A), 26, 150) / (w || 1) : 0, bounty: d >= 15 ? Math.max(95, 240 - 1.4 * d) : 0, army: d >= 55 ? Math.max(170, 370 - 2 * d) : 0, thief: S.gold >= 700 ? Math.max(110, 260 - S.gold / 40) : 0, trade: d < 35 ? 190 : 0, wander: 270 };
+  };
+  const FIRE = {
+    stray: S => { const n = S.day < 3 ? 1 + (Math.random() * 2 | 0) : 1 + (Math.random() * 3 | 0); if (send(S, '迷い込んだ村人', Array(n).fill('villager'), 'loot')) say(S, '村の若者が迷い込んできた'); },
+    adv: S => { const A = pull(S), n = clamp(2 + Math.floor(A / 45 + Math.random() * 1.6), 2, 7); if (send(S, '冒険者', roster(S, n * 2.4, n), 'loot')) say(S, A > 90 ? '豪華な宝の噂に、冒険者の一団が押し寄せた' : '宝の噂を聞いた冒険者がやって来た'); },
+    bounty: S => { S.incoming.push({ name: '討伐隊', t: 15, ks: roster(S, 5 + S.danger * .16, 9, 'warrior'), role: 'core' }); say(S, '犠牲者の仇を討つため、討伐隊が向かっている', 1); },
+    army: S => { const n = clamp(6 + S.danger / 9 | 0, 6, 18), ks = Array(n).fill('soldier'); if (S.danger > 70) ks.push('mage', 'priest', 'sapper'); if (S.danger > 85) ks.push('knight', 'knight', 'priest'); S.incoming.push({ name: '王国軍', t: 30, ks, role: 'core' }); say(S, `王国軍 ${ks.length}名が進軍を開始した`, 1); emit(S, 'boss', { name: '王国軍 進軍' }); },
+    thief: S => { if (send(S, '盗賊団', Array(clamp(1 + S.gold / 900 | 0, 1, 5)).fill('thief'), 'loot')) say(S, '貯めこんだ財を狙い、盗賊が忍び込んだ', 1); },
+    trade: S => { if (send(S, '旅の商人', ['merchant'], 'trade')) say(S, '旅の商人が訪れた。玉座まで無事に着けば商いができる'); },
+    wander: S => { // はぐれ魔物: 迷宮のどこかに現れる
+      const f = field(S, THR, 'm'), c = []; for (let i = W * 4; i < N; i++) if (f[i] < INF && f[i] > 7 && !S.objs[i] && !monAt(S, i)) c.push(i); if (!c.length || S.units.filter(u => u.side === 'wild' && u.lair == null).length > 14) return;
+      const L = power(S), k = pick(L < 15 ? ['slime', 'goblin'] : L < 40 ? ['goblin', 'bat', 'skeleton'] : ['orc', 'warlock', 'skeleton', 'bat']), u = addUnit(S, k, 'wild', pick(c), { lv: 1 + Math.round(L / 20) }); say(S, `はぐれ${D.MON[k].name}が迷宮に住み着いた`); emit(S, 'rise', { x: u.x, y: u.y }); },
+  };
+  function stepArrivals(S, dt) {
+    const R = rates(S);
+    for (const k in R) if (R[k] && (S.clock[k] -= dt / R[k]) <= 0) { S.clock[k] = rnd(.6, 1.4); FIRE[k](S); }
+    for (const [d, k] of D.BOSS) if (S.danger >= d && !S.bosses.includes(k) && S.t > (S.last.boss ?? -999) + 3.5 * D.DAY) { S.last.boss = S.t; S.bosses.push(k); S.incoming.push({ name: D.HERO[k].name, t: 25, ks: [k, ...roster(S, 4 + d * .06, 5, 'warrior')], role: 'core', boss: 1 }); say(S, `${D.HERO[k].name}があなたの討伐に名乗りを上げた`, 1); }
+    // 勇者を倒した後も、人類の敵には英雄が挑み続ける
+    if (S.goals.conquer && S.danger >= 60 && (S.clock.hero = (S.clock.hero ?? 1) - dt / 420) <= 0) { S.clock.hero = 1; S.incoming.push({ name: '新たな英雄', t: 25, ks: [pick(['captain', 'sage', 'slayer', 'brave']), ...roster(S, 14, 7)], role: 'core', boss: 1, lv: 100 + S.day }); say(S, '新たな英雄が立ち上がった', 1); }
+    for (const q of S.incoming) if ((q.t -= dt) <= 0) { q.done = 1; send(S, q.name, q.ks, q.role, q.lv ? { lv: q.lv } : {}); say(S, `${q.name}が入口に到着した`, 1); }
+    if (S.incoming.some(q => q.done)) S.incoming = S.incoming.filter(q => !q.done);
+    // 入口の幅が、一度に入れる人数と速さを決める
+    for (let n = 0; n < S.ents.length; n++) {
+      const e = S.ents[n]; if ((e.cd -= dt) > 0) continue; const j = S.wait.findIndex(q => q.e === n); if (j < 0) continue;
+      const q = S.wait[j], inside = S.foes.filter(f => f.e === n).length;
+      if (q.role !== 'core' && (e.closed || S.t - q.t > 50)) { S.wait.splice(j, 1); S.grps[q.g].n--; continue; }
+      if (inside >= (e.closed ? 8 : e.w * 7)) { S.wait.push(S.wait.splice(j, 1)[0]); e.cd = .5; continue; }
+      S.wait.splice(j, 1); e.cd = 1.5 / e.w; const f = { hero: 1, id: S.uid++, k: q.k, g: q.g, role: q.role, e: n, lv: D.HERO[q.k].boss ? Math.max(0, q.lv - 60) : q.lv, x: e.x + (Math.random() * 3 | 0) - 1, y: 0, cd: .3, stun: 0, slow: 0, loot: 0, busy: 0, pat: rnd(55, 100), face: 1, ox: rnd(-.2, .2), oy: rnd(-.15, .15) };
+      f.st = foeStat(S, f); f.hp = f.max = f.st.hp; S.foes.push(f); if (f.st.boss) emit(S, 'boss', { name: f.st.name + ' 出現' });
     }
-    // その種類が初登場する日は必ず1人は出す
-    const fresh = pool.find(k => D.HERO[k].day === day); if (fresh && !out.includes(fresh)) out[0] = fresh;
-    if (boss) out.splice(Math.ceil(out.length / 2), 0, boss);
-    return out;
-  }
-  function start(S) {
-    if (S.phase !== 'build') return;
-    const ks = kingStat(S);
-    S.phase = 'battle';
-    S.run = { t: 0, queue: wave(S), next: .6, heroes: [], shots: [], mana: manaMax(S), cds: {}, objs: {},
-      king: { king: true, x: D.THRONE[0], y: D.THRONE[1] - 1, hp: ks.hp, max: ks.hp, cd: 0, dest: null, dead: 0, face: 1 },
-      mons: S.mons.filter(m => !m.down).map(m => spawnMon(S, m)), rep: { kills: 0, bounty: 0, stolen: 0, xp: 0 } };
-    for (const i in S.objs) S.run.objs[i] = { cd: 0, off: false, hp: S.objs[i].k === 'door' ? D.OBJ.door.hp * objPower(S, S.objs[i]) : 0, loot: 40 * S.objs[i].lv };
-    emit(S, 'start', {});
-  }
-  function spawnMon(S, m) {
-    const st = monStat(S, m);
-    return { m, k: m.k, st, x: m.home % W, y: m.home / W | 0, home: m.home, hp: st.hp, max: st.hp, cd: Math.random() * .4, life: 1, face: 1 };
-  }
-  function spawnHero(S, k) {
-    const b = D.HERO[k], df = D.DIFF[S.diff], late = Math.max(0, S.day - 20);
-    // ボスの基礎値は登場日に合わせてあるので、再登場(エンドレス)のときだけ伸ばす
-    const g = b.boss ? 1 + late * .12 : 1 + .065 * (S.day - 1) + late * .08;
-    const hp = Math.round(b.hp * df.hp * g);
-    S.run.heroes.push({ hero: true, id: S.uid++, k, st: { ...b, atk: b.atk * df.atk * (1 + (g - 1) * .6) }, x: D.ENTRANCE[0], y: D.ENTRANCE[1], hp, max: hp, cd: .3, stun: 0, slow: 0, loot: 0, busy: 0, face: 1, ox: Math.random() * .4 - .2, oy: Math.random() * .3 - .15 });
-    emit(S, b.boss ? 'boss' : 'spawn', { k });
   }
 
+  // ---------- 移動とダメージ ----------
   function walk(S, u, f, dt, spd, gate) {
-    let left = spd * dt;
+    let left = spd * dt, ok = true;
     for (let g = 0; g < 8 && left > 1e-6; g++) {
-      if (u.to == null) {
-        const n = next(f, cell(u)); if (n < 0) return false;
-        if (gate && !gate(n)) return false;
-        u.to = n;
-      }
-      const tx = u.to % W, ty = u.to / W | 0, dx = tx - u.x, dy = ty - u.y, d = Math.hypot(dx, dy);
-      if (Math.abs(dx) > .05) u.face = Math.sign(dx);
-      if (d <= left) { u.x = tx; u.y = ty; u.to = null; left -= d; } else { u.x += dx / d * left; u.y += dy / d * left; left = 0; }
+      if (u.to == null) { const n = next(f, cell(u)); if (n < 0) { ok = f[cell(u)] === 0; break; } if (gate && !gate(n)) return true; u.to = n; }
+      const tx = u.to % W, ty = u.to / W | 0, dx = tx - u.x, dy = ty - u.y, d = Math.hypot(dx, dy); if (Math.abs(dx) > .05) u.face = Math.sign(dx);
+      if (d <= left) { u.x = tx; u.y = ty; u.to = null; left -= d; } else { u.x += dx / d * left; u.y += dy / d * left; left = 0; } u.mv = S.t;
     }
-    u.mv = S.run.t; return true;
+    return ok;
   }
-
-  // ---------- ダメージ ----------
   function hurt(S, u, raw, src, pierce) {
-    if (u.hp <= 0) return 0;
-    const R = S.run, def = u.king ? D.KING.def : u.st.def, n = Math.max(raw * .25, raw - (pierce ? 0 : def));
-    u.hp -= n; u.hit = R.t;
-    if (n >= 1) emit(S, 'dmg', { x: u.x, y: u.y, n: Math.round(n), foe: !!u.hero });
+    if (u.hp <= 0) return; const def = u.king ? D.KING.def : u.st.def, n = Math.max(raw * .25, raw - (pierce ? 0 : def)), my = src?.king || src?.side === 'mine';
+    if (u.side === 'wild' && my && u.hp - n < u.max * .35 && !u.doom) { u.hp = Math.max(1, Math.min(u.hp, u.max * .3)); if (!u.cow) { u.cow = 16; u.tgt = null; emit(S, 'cow', { x: u.x, y: u.y }); if (!S.stats.cowed) { S.stats.cowed = 1; say(S, '魔物が弱った。タップして「隷属」させよう', 1); } } u.hit = S.t; return; }
+    u.hp -= n; u.hit = S.t; if (u.busy) u.busy = 0; if (n >= 1) emit(S, 'dmg', { x: u.x, y: u.y, n: Math.round(n), foe: !!u.hero || u.side === 'wild' });
     if (src?.king && perk(S, 'leech')) src.hp = Math.min(src.max, src.hp + n * .12 * perk(S, 'leech'));
     if (src?.k === 'bat') src.hp = Math.min(src.max, src.hp + n * .35);
-    if (u.hero && u.k === 'brave' && !u.rage && u.hp > 0 && u.hp < u.max / 2) { u.rage = 1; u.hp += u.max * .2; u.st.atk *= 1.35; emit(S, 'rage', { x: u.x, y: u.y }); }
-    if (u.hp > 0) return n;
-    if (u.hero) {
-      const g = Math.round(u.st.gold * (1 + .2 * perk(S, 'gold'))) + u.loot;
-      S.gold += g; R.rep.kills++; R.rep.bounty += g; R.rep.xp += u.st.xp; S.stats.kills++; if (u.st.boss) S.stats.bosses++;
-      S.king.xp += u.st.xp;
-      while (S.king.xp >= xpNeed(S.king.lv)) { S.king.xp -= xpNeed(S.king.lv); S.king.lv++; S.pend++; emit(S, 'level', { x: R.king.x, y: R.king.y }); }
-      if (src?.m) gainXp(S, src, u.st.xp);
-      emit(S, 'kill', { x: u.x, y: u.y, g, boss: u.st.boss, k: u.k });
-    } else if (u.king) { u.dead = 12; u.dest = null; u.to = null; emit(S, 'kingdown', { x: u.x, y: u.y }); }
-    else {
-      if (u.k === 'skeleton' && !u.temp && u.life) { u.life = 0; u.hp = u.max * .5; u.rise = 1.2; emit(S, 'rise', { x: u.x, y: u.y }); return n; }
-      if (u.m) u.m.down = true;
-      emit(S, 'mondown', { x: u.x, y: u.y });
-    }
-    return n;
+    if (u.hero && u.k === 'brave' && !u.rage && u.hp > 0 && u.hp < u.max / 2) { u.rage = 1; u.hp += u.max * .2; u.st = foeStat(S, u); emit(S, 'rage', { x: u.x, y: u.y }); }
+    if (u.hp > 0) return;
+    if (u.hero) return fall(S, u, src);
+    if (u.king) { u.hp = 0; u.dead = 15; u.dest = u.to = null; emit(S, 'kingdown', { x: u.x, y: u.y }); return; }
+    if (u.k === 'skeleton' && !u.temp && !u.risen) { u.risen = 1; u.hp = u.max * .5; u.rise = 1.2; emit(S, 'rise', { x: u.x, y: u.y }); return; }
+    emit(S, 'mondown', { x: u.x, y: u.y });
+    if (u.side === 'mine' && !u.temp) { u.down = 40; u.to = u.tgt = null; u.risen = 0; return; }
+    u.gone = 1; if (u.side === 'wild' && my) { const g = Math.round(D.MON[u.k].cost * .3); S.gold += g; emit(S, 'gold', { x: u.x, y: u.y, n: g }); kingXp(S, 3 + u.lv * 2); }
+    if (u.lead) { const l = S.lairs[u.lair]; if (my) takeLair(S, l); else if (l.state === 'wild') say(S, `「${l.name}」の主が侵入者に討たれた`); }
   }
-  function gainXp(S, u, xp) {
-    const m = u.m; m.xp += xp;
-    while (m.lv < 10 && m.xp >= 12 * m.lv) {
-      m.xp -= 12 * m.lv; m.lv++; const old = u.max; u.st = monStat(S, m); u.max = u.st.hp; u.hp += u.max - old;
-      emit(S, 'mlevel', { x: u.x, y: u.y });
-    }
+  function kingXp(S, n) { const k = S.king; k.xp += n; while (k.xp >= xpNeed(k.lv)) { k.xp -= xpNeed(k.lv); k.lv++; S.pend++; k.hp = Math.min(k.hp + 40, kingStat(S).hp); emit(S, 'level', { x: k.x, y: k.y, king: 1 }); } }
+  function fall(S, u, src) { // 侵入者が倒れた
+    const h = D.HERO[u.k], g = Math.round(h.gold * (1 + u.lv * .008) * (1 + .2 * perk(S, 'gold'))) + u.loot, G = S.grps[u.g], byWild = src?.side === 'wild';
+    u.gone = 1; if (G) G.dead++; const cagey = S.policy === 'capture' && !byWild && !h.boss && S.prisoners.length < jail(S);
+    S.gold += byWild ? u.loot : g; kingXp(S, byWild ? h.xp * .4 : h.xp); if (src?.side === 'mine') gainXp(S, src, h.xp);
+    const heat = Math.min(7, h.xp * .17) * (h.trade ? 4 : u.role === 'core' ? .35 : 1) * (1 - S.danger / 170);
+    if (cagey) { S.prisoners.push({ k: u.k, lv: u.lv }); S.stats.captured++; S.danger += heat * .4; emit(S, 'jail', { x: u.x, y: u.y, g }); }
+    else { S.stats.kills++; S.danger += heat; S.fame += .2; if (count(S, 'grave') && ++S.corpses >= 5) { S.corpses = 0; const i = +Object.keys(S.objs).find(i => S.objs[i].k === 'grave'), f = localFloor(S.tiles, i, 4).find(q => !spotErr(S, q)); if (f != null && capUsed(S) < cap(S)) { addUnit(S, 'skeleton', 'mine', f, { paid: 30 }); emit(S, 'rise', pos(f)); say(S, '墓地から骸骨兵が起き上がった'); } } emit(S, 'kill', { x: u.x, y: u.y, g: byWild ? u.loot : g, boss: h.boss, k: u.k }); }
+    S.danger = Math.min(120, S.danger);
+    if (h.boss) { S.stats.bosses++; if (u.k === 'brave') goal(S, 'conquer', true); }
+    if (G && G.n >= 3 && G.dead / G.n >= .6 && !G.rout) { G.rout = 1; let any = 0; for (const f of S.foes) if (f.g === u.g && !f.gone && !f.st.boss) { panic(S, f); any = 1; } if (any) say(S, `${G.name}は総崩れとなり、撤退を始めた`); }
   }
-  const allies = S => { const a = S.run.mons.filter(m => m.hp > 0 && !m.rise); if (!S.run.king.dead) a.push(S.run.king); return a; };
-  const near = (S, u, list, r, doors) => { let b = null, bd = r; for (const v of list) { const d = dist(u, v); if (d <= bd && los(S, u, v, doors)) { bd = d; b = v; } } return b; };
-  function strike(S, u, v, atk, foes) {
-    if (Math.abs(v.x - u.x) > .05) u.face = Math.sign(v.x - u.x);
-    u.atkT = S.run.t;
-    if (u.st.range > 2) S.run.shots.push({ x: u.x, y: u.y, v, atk, src: u, aoe: u.st.aoe || 0, k: u.k, hero: !!u.hero });
-    else {
-      emit(S, 'slash', { x: v.x, y: v.y, foe: !!u.hero });
-      if (u.st.aoe) { for (const w of foes) if (dist(w, v) <= u.st.aoe) hurt(S, w, atk, u); } else hurt(S, v, atk, u);
-    }
+  function gainXp(S, u, xp) { if (u.temp) return; u.xp += xp; while (u.lv < 12 && u.xp >= 12 * u.lv) { u.xp -= 12 * u.lv; u.lv++; const o = u.max; u.st = monStat(S, u); u.max = u.st.hp; u.hp += u.max - o; emit(S, 'mlevel', { x: u.x, y: u.y }); } }
+  // 逃走: 術者のいる隊や一部の者は転移石でその場から消える
+  const warded = (S, u) => { for (const i in S.objs) if (S.objs[i].k === 'ward' && dist(u, pos(+i)) <= D.OBJ.ward.r + S.objs[i].lv - 1) return true; return false; };
+  function panic(S, u) {
+    if (u.flee || u.st.trade || u.gone) return; u.flee = 1; u.busy = 0;
+    const caster = /mage|priest|sage/.test(u.k), pal = S.foes.some(f => f.g === u.g && !f.gone && /mage|priest|sage/.test(f.k)), p = u.k === 'villager' ? 0 : caster ? .75 : pal ? .5 : u.st.boss ? .6 : .22;
+    if (Math.random() < p) { if (warded(S, u)) emit(S, 'pop', { x: u.x, y: u.y, m: '転移封じ' }); else { u.tele = 2.3; emit(S, 'pop', { x: u.x, y: u.y, m: '転移詠唱' }); } }
+    if (S.policy === 'spare') { const g = Math.round(D.HERO[u.k].gold * .6); S.gold += g; kingXp(S, D.HERO[u.k].xp * .5); emit(S, 'gold', { x: u.x, y: u.y, n: g }); }
   }
+  function leave(S, u, how) { u.gone = 1; if (u.st.trade) return; S.stats.escaped++; S.fame += u.loot ? 3 : u.k === 'villager' ? .5 : 1; if (u.flee && u.role === 'core') S.danger += .3; if (u.loot) { S.stats.stolen += u.loot; emit(S, 'stolen', { n: u.loot }); say(S, `${u.st.name}が${u.loot}Gの宝を持ち帰った。噂が広まる`); } emit(S, how, { x: u.x, y: u.y }); }
 
   // ---------- 1ステップ ----------
   function step(S, dt) {
-    if (S.phase !== 'battle') return;
-    const R = S.run; R.t += dt;
-    R.mana = Math.min(manaMax(S), R.mana + manaRegen(S) * dt);
-    for (const k in R.cds) R.cds[k] = Math.max(0, R.cds[k] - dt);
-    if (R.queue.length && (R.next -= dt) <= 0) { spawnHero(S, R.queue.shift()); R.next = Math.max(.55, 1.5 - S.day * .04); }
-    stepObjs(S, dt); stepKing(S, dt);
-    for (const u of R.mons) if (u.hp > 0) stepMon(S, u, dt);
-    for (const h of R.heroes) if (h.hp > 0 && !h.gone) { stepHero(S, h, dt); if (S.phase !== 'battle') return; }
-    for (const s of R.shots) {
-      const d = dist(s, s.v), m = 9 * dt;
-      if (d <= m) {
-        s.done = 1; emit(S, 'boom', { x: s.v.x, y: s.v.y, r: s.aoe, k: s.k });
-        if (s.aoe) { for (const w of s.hero ? allies(S) : R.heroes) if (dist(w, s.v) <= s.aoe) hurt(S, w, s.atk, s.src); } else hurt(S, s.v, s.atk, s.src);
-      } else { s.x += (s.v.x - s.x) / d * m; s.y += (s.v.y - s.y) / d * m; }
-    }
-    R.shots = R.shots.filter(s => !s.done);
-    R.heroes = R.heroes.filter(h => h.hp > 0 && !h.gone);
-    R.mons = R.mons.filter(m => m.hp > 0);
-    if (!R.queue.length && !R.heroes.length) finish(S);
+    if (S.over) return; S.t += dt; const day = 1 + Math.floor(S.t / D.DAY); if (day > S.day) dawn(S, day);
+    S.mana = Math.min(manaMax(S), S.mana + (D.KING.regen + .35 * objs(S, 'altar').reduce((n, o) => n + o.lv, 0) + .12 * S.prisoners.length) * (1 + .25 * perk(S, 'mana')) * dt);
+    const open = openEnts(S).length; S.danger = Math.max(Math.min(25, S.day * .4), S.danger - (open ? 5.5 : 9) * dt / D.DAY); S.fame *= 1 - .03 * dt / D.DAY;
+    for (const k in S.cds) S.cds[k] = Math.max(0, S.cds[k] - dt);
+    stepArrivals(S, dt); for (const u of S.imps) stepImp(S, u, dt); stepObjs(S, dt); stepLairs(S, dt); stepKing(S, dt);
+    const sides = { foes: S.foes.filter(f => !f.gone && f.hp > 0), mine: S.units.filter(u => u.side === 'mine' && !u.down && u.hp > 0 && !u.rise), wild: S.units.filter(u => u.side === 'wild' && u.hp > 0 && !u.rise) }; if (!S.king.dead) sides.mine.push(S.king);
+    for (const u of S.units) stepMon(S, u, dt, sides);
+    for (const f of S.foes) if (!f.gone && f.hp > 0) { stepFoe(S, f, dt, sides); if (S.over) return; }
+    if (S.shots.length) { for (const s of S.shots) { const d = dist(s, s.v), m = 9 * dt; if (d > m) { s.x += (s.v.x - s.x) / d * m; s.y += (s.v.y - s.y) / d * m; continue; } s.done = 1; emit(S, 'boom', { x: s.v.x, y: s.v.y, r: s.aoe }); if (s.aoe) { for (const w of s.foes) if (dist(w, s.v) <= s.aoe) hurt(S, w, s.atk, s.src); } else hurt(S, s.v, s.atk, s.src); } S.shots = S.shots.filter(s => !s.done); }
+    if (S.foes.some(f => f.gone)) { S.foes = S.foes.filter(f => !f.gone); for (const g in S.grps) if (!S.foes.some(f => f.g == g) && !S.wait.some(q => q.g == g)) delete S.grps[g]; }
+    if (S.units.some(u => u.gone)) S.units = S.units.filter(u => !u.gone);
+    goal(S, 'famed', S.fame >= 300); goal(S, 'rich', S.gold >= 10000);
+  }
+  function dawn(S, day) {
+    S.day = day; const u = upkeep(S), inc = 30; S.gold += inc; S.unpaid = S.gold < u; S.gold = Math.max(0, S.gold - u); S.core = Math.min(coreMax(S), S.core + coreMax(S) * .1);
+    if (S.unpaid) say(S, '魔物の糧が払えない。士気が落ちている', 1); emit(S, 'dawn', { day, inc, u });
   }
   function stepObjs(S, dt) {
-    const R = S.run, pw = 1 + .18 * perk(S, 'trap');
+    const pw = 1 + .18 * perk(S, 'trap');
     for (const i in S.objs) {
-      const o = S.objs[i], r = R.objs[i], d = D.OBJ[o.k], p = { x: i % W, y: i / W | 0 };
-      r.cd = Math.max(0, r.cd - dt);
-      if (o.k === 'spring') { for (const u of allies(S)) if (u.hp < u.max && dist(u, p) <= 3) u.hp = Math.min(u.max, u.hp + (5 + u.max * .012) * objPower(S, o) * dt); continue; }
-      if (d.tab !== 'trap' || o.k === 'door' || r.off || r.cd > 0) continue;
-      const on = R.heroes.filter(h => h.hp > 0 && cell(h) === +i); if (!on.length) continue;
-      const th = on.find(h => h.k === 'thief' && !(h.seen ||= {})[i]);
-      if (th) { th.seen[i] = 1; if (Math.random() < .35) { r.off = true; emit(S, 'disarm', p); continue; } }
-      const n = d.dmg * objPower(S, o) * pw;
-      if (o.k === 'swamp') { for (const h of on) { h.slow = .3; hurt(S, h, n * dt, null, true); h.tox = R.t; } continue; }
-      r.cd = d.cd; r.hot = R.t; emit(S, 'trap', { ...p, k: o.k, r: d.aoe });
-      for (const h of o.k === 'flame' ? R.heroes.filter(h => dist(h, p) <= d.aoe) : on) {
-        hurt(S, h, n, null, true); if (d.stun) h.stun = Math.max(h.stun, (h.st.boss ? .5 : 1) * (d.stun + .4 * (o.lv - 1)));
-      }
+      const o = S.objs[i], d = D.OBJ[o.k]; if (d.tab === 'wild' || !S.seen[i]) continue; const p = pos(+i); o.cd = Math.max(0, (o.cd || 0) - dt);
+      if (o.k === 'spring') { for (const u of S.units) if (u.side === 'mine' && !u.down && u.hp < u.max && dist(u, p) <= 3) u.hp = Math.min(u.max, u.hp + (5 + u.max * .012) * objPower(o) * dt); const k = S.king; if (!k.dead && dist(k, p) <= 3) k.hp = Math.min(k.max, k.hp + (5 + k.max * .012) * dt); continue; }
+      if (o.k === 'chest') { if (!o.loot && !o.cd) { const c = Math.round(D.CHEST.loot[o.lv - 1] * .6); if (S.gold >= c) { S.gold -= c; o.loot = D.CHEST.loot[o.lv - 1]; } else o.cd = 5; } continue; }
+      if (o.k === 'door') { const m = d.hp * objPower(o); if (o.hp < m && S.t - (o.hot ?? -99) > 15) o.hp = Math.min(m, o.hp + m * .05 * dt); continue; }
+      if (o.off) { if ((o.off -= dt) <= 0) o.off = 0; continue; }
+      if (!d.dmg || o.cd > 0) continue; const on = S.foes.filter(h => h.hp > 0 && !h.gone && !h.st.trade && cell(h) === +i); if (!on.length) continue;
+      const th = on.find(h => h.k === 'thief' && !(h.seen ||= {})[i]); if (th) { th.seen[i] = 1; if (Math.random() < .35) { o.off = 45; emit(S, 'pop', { ...p, m: '罠解除' }); continue; } }
+      const n = d.dmg * objPower(o) * pw; if (o.k === 'swamp') { for (const h of on) { h.slow = .3; hurt(S, h, n * dt, null, true); } continue; }
+      o.cd = d.cd; o.hot = S.t; emit(S, 'trap', { ...p, k: o.k, r: d.aoe });
+      for (const h of o.k === 'flame' ? S.foes.filter(h => !h.st.trade && !h.gone && dist(h, p) <= d.aoe) : on) { hurt(S, h, n, null, true); if (d.stun) stun(S, h, (h.st.boss ? .5 : 1) * (d.stun + .4 * (o.lv - 1))); }
     }
   }
+  const stun = (S, h, t) => { h.stun = Math.max(h.stun || 0, t); if (h.tele) { h.tele = 0; emit(S, 'pop', { x: h.x, y: h.y, m: '転移失敗' }); } };
+  function stepLairs(S, dt) {
+    for (const l of S.lairs) {
+      if (l.state === 'hidden') continue; l.t += dt;
+      if (l.state === 'wild' && l.t > 55) { l.t = 0; const w = S.units.filter(u => u.side === 'wild' && u.lair === l.id); if (w.length < l.n) { const lead = !w.some(u => u.lead); addUnit(S, l.k, 'wild', at(l.x, l.y), { lv: l.lv + (lead ? 2 : 0), lair: l.id, lead: lead ? 1 : 0 }); } }
+      if (l.state === 'owned' && l.t > 130 + 60 * D.MON[l.k].cap) { l.t = 0; const f = localFloor(S.tiles, at(l.x, l.y), 5).find(i => !spotErr(S, i)); if (f != null && capUsed(S) + D.MON[l.k].cap <= cap(S)) { addUnit(S, l.k, 'mine', f, { paid: 10, lv: 1 + (l.lv > 3 ? 1 : 0) }); say(S, `「${l.name}」で${D.MON[l.k].name}が生まれた`); } }
+    }
+  }
+  function touch(S, u) { const i = cell(u), o = S.objs[i]; if (o?.k !== 'cache') return; delete S.objs[i]; S.gold += o.gold; S.mana = Math.min(manaMax(S), S.mana + o.mana); emit(S, 'gold', { x: u.x, y: u.y, n: o.gold }); say(S, `秘宝を手に入れた。${o.gold}Gと魔素${o.mana}`); }
+  const fair = (S, v) => !v.st?.trade && !(S.policy === 'spare' && v.flee); // 襲ってよい侵入者か
   function stepKing(S, dt) {
-    const R = S.run, k = R.king, st = kingStat(S); k.st = st; k.cd -= dt;
-    if (k.max !== st.hp) { k.hp += Math.max(0, st.hp - k.max); k.max = st.hp; }
+    const k = S.king, st = kingStat(S); k.cd -= dt; if (k.max !== st.hp) { k.hp += Math.max(0, st.hp - k.max); k.max = st.hp; }
     if (k.dead) { k.dead -= dt; if (k.dead <= 0) { k.dead = 0; k.hp = k.max; k.x = D.THRONE[0]; k.y = D.THRONE[1] - 1; emit(S, 'rise', { x: k.x, y: k.y }); } return; }
-    if (k.dest != null) {
-      walk(S, k, field(S, k.dest, 'm'), dt, st.spd);
-      if (k.to == null && cell(k) === k.dest) k.dest = null;
-    }
-    if (R.t - (k.hit ?? -9) > 3) k.hp = Math.min(k.max, k.hp + k.max * .03 * dt);
-    const v = near(S, k, R.heroes.filter(h => h.hp > 0), st.range);
-    if (v && k.cd <= 0) {
-      k.cd = st.rate; k.atkT = R.t; if (Math.abs(v.x - k.x) > .05) k.face = Math.sign(v.x - k.x);
-      emit(S, 'claw', { x: v.x, y: v.y });
-      for (const h of R.heroes) if (h.hp > 0 && (h === v || (dist(h, k) <= st.range && los(S, h, k)))) hurt(S, h, st.atk * (h === v ? 1 : .5), k);
-    }
+    if (k.dest != null) { if (!walk(S, k, field(S, k.dest, 'm'), dt, st.spd)) k.dest = null; if (k.to == null && cell(k) === k.dest) k.dest = null; touch(S, k); }
+    if (S.t - (k.hit ?? -9) > 3) k.hp = Math.min(k.max, k.hp + k.max * .03 * dt);
+    if (k.cd > 0) return; const list = S.foes.filter(h => h.hp > 0 && !h.gone && fair(S, h)).concat(S.units.filter(u => u.side === 'wild' && u.hp > 0 && !u.rise && (!u.cow || u.doom))), v = near(S, k, list, st.range); if (!v) return;
+    k.cd = st.rate; k.atkT = S.t; if (Math.abs(v.x - k.x) > .05) k.face = Math.sign(v.x - k.x); emit(S, 'claw', { x: v.x, y: v.y });
+    for (const h of list) if (h.hp > 0 && (h === v || (dist(h, k) <= st.range && los(S, h, k)))) hurt(S, h, st.atk * (h === v ? 1 : .5), k);
   }
-  function stepMon(S, u, dt) {
-    const R = S.run; u.cd -= dt;
-    if (u.rise) { u.rise = Math.max(0, u.rise - dt); return; }
-    if (u.temp && (u.temp -= dt) <= 0) { u.hp = 0; emit(S, 'mondown', { x: u.x, y: u.y }); return; }
-    const foes = R.heroes.filter(h => h.hp > 0), v = near(S, u, foes, u.st.range);
-    if (v) {
-      if (u.cd <= 0) {
-        u.cd = u.st.rate; let atk = u.st.atk;
-        for (const i in S.objs) if (S.objs[i].k === 'banner' && dist(u, { x: i % W, y: i / W | 0 }) <= 3) { atk *= 1 + .1 + .15 * S.objs[i].lv; break; }
-        strike(S, u, v, atk, foes);
-      }
-      return;
+  function strike(S, u, v, atk, foes) { if (Math.abs(v.x - u.x) > .05) u.face = Math.sign(v.x - u.x); u.atkT = S.t; if (u.st.range > 2) S.shots.push({ x: u.x, y: u.y, v, atk, src: u, aoe: u.st.aoe || 0, k: u.k, foes }); else { emit(S, 'slash', { x: v.x, y: v.y }); if (u.st.aoe) { for (const w of foes) if (dist(w, v) <= u.st.aoe) hurt(S, w, atk, u); } else hurt(S, v, atk, u); } }
+  function stepMon(S, u, dt, sides) {
+    if (u.gone) return; u.cd -= dt;
+    if (u.down) { u.down -= dt; if (u.down <= 0) { const c = reviveCost(u); if (S.gold < c) { u.down = 6; return; } S.gold -= c; u.down = 0; u.hp = u.max; u.x = D.THRONE[0]; u.y = D.THRONE[1] + 1; emit(S, 'rise', { x: u.x, y: u.y }); } return; }
+    if (u.rise) { u.rise = Math.max(0, u.rise - dt); return; } if (u.hp <= 0) return;
+    if (u.temp && (u.temp -= dt) <= 0) { u.gone = 1; emit(S, 'mondown', { x: u.x, y: u.y }); return; }
+    if (u.cow) { if ((u.cow -= dt) <= 0) { u.cow = 0; u.hp = Math.max(u.hp, u.max * .6); } return; }
+    const wild = u.side === 'wild'; if (wild && !S.seen[u.home]) return;
+    if (!(u.think > S.t) || (u.tgt && (u.tgt.hp <= 0 || u.tgt.gone || u.tgt.dead || u.tgt.cow))) { // 索敵は間引く
+      u.think = S.t + .2 + Math.random() * .1; const ag = u.st.ag + (u.follow ? 2 : 0);
+      const c = wild ? sides.mine.concat(sides.foes) : sides.foes.filter(f => fair(S, f)).concat(sides.wild.filter(w => (!w.cow || w.doom) && (u.follow || w.lair == null || dist(w, u) < 2)));
+      setT(u, near(S, u, c, u.st.range)); if (!u.tgt) { let bd = ag + .5; const me = cell(u), hf = field(S, u.home, 'm', 14); let best = null; for (const f of c) { if (Math.abs(f.x - u.x) > ag || Math.abs(f.y - u.y) > ag) continue; const i = cell(f), d = field(S, i, 'm', 12)[me]; if (d <= bd && (u.follow || hf[i] <= u.st.ag + 3)) { bd = d; best = f; } } setT(u, best); }
     }
-    let tgt = null, bd = u.st.ag + .5; const c = cell(u);
-    for (const h of foes) { const hc = cell(h), d = field(S, hc, 'm')[c]; if (d <= bd && field(S, hc, 'm')[u.home] <= u.st.ag + 3) { bd = d; tgt = hc; } }
-    if (tgt != null) walk(S, u, field(S, tgt, 'm'), dt, u.st.spd);
-    else if (c !== u.home || u.to != null) walk(S, u, field(S, u.home, 'm'), dt, u.st.spd);
-    else u.hp = Math.min(u.max, u.hp + u.max * .015 * dt);
+    const v = u.tgt;
+    if (v && v.hp > 0) {
+      if (dist(u, v) <= u.st.range && los(S, u, v)) { if (u.cd <= 0) { u.cd = u.st.rate; let atk = u.st.atk * (!wild && S.unpaid ? .7 : 1); if (!wild) for (const i in S.objs) if (S.objs[i].k === 'banner' && dist(u, pos(+i)) <= 3) { atk *= 1.1 + .15 * S.objs[i].lv; break; } strike(S, u, v, atk, wild ? sides.mine.concat(sides.foes) : v.hero ? sides.foes.filter(f => fair(S, f)) : sides.wild.filter(w => !w.cow)); } return; }
+      walk(S, u, field(S, cell(v), 'm', 12), dt, u.st.spd); return;
+    }
+    if (!wild) touch(S, u);
+    if (u.follow && !S.king.dead) { if (dist(u, S.king) > 1.6 + u.id % 3 * .5 || u.to != null) walk(S, u, field(S, cell(S.king), 'm'), dt, u.st.spd * 1.5); return; }
+    if (cell(u) !== u.home || u.to != null) walk(S, u, field(S, u.home, 'm'), dt, u.st.spd * (wild ? 1 : 1.3)); else u.hp = Math.min(u.max, u.hp + u.max * .02 * dt);
   }
-  function stepHero(S, h, dt) {
-    const R = S.run; h.cd -= dt;
-    if (h.stun > 0) { h.stun -= dt; return; }
-    h.slow = Math.max(0, h.slow - dt);
-    const spd = h.st.spd * (h.slow > 0 ? D.OBJ.swamp.slow : 1), c = cell(h);
-    if (h.k === 'priest' && h.cd <= 0 && (h.heals ??= 10) > 0) { // 回数制限: 僧侶同士の回復合戦で戦闘が終わらなくなるのを防ぐ
-      const w = R.heroes.filter(q => q.hp > 0 && q.hp < q.max * .85 && dist(q, h) <= 3).sort((a, b) => a.hp / a.max - b.hp / b.max)[0];
-      if (w) { h.heals--; const n = 14 + S.day * 1.5; w.hp = Math.min(w.max, w.hp + n); h.cd = h.st.rate; h.atkT = R.t; emit(S, 'heal', { x: w.x, y: w.y, n: Math.round(n) }); return; }
-    }
-    // 盗賊: 宝物庫 → 盗む → 入口へ逃走
-    let goal = THR, sneaky = false;
-    if (h.k === 'thief') {
-      if (h.loot) { goal = ENT; sneaky = true; if (c === ENT && h.to == null) { h.gone = true; R.rep.stolen += h.loot; S.stats.stolen += h.loot; emit(S, 'stolen', { n: h.loot }); return; } }
-      else {
-        let bd = INF;
-        for (const i in S.objs) if (S.objs[i].k === 'chest' && R.objs[i].loot > 0) { const d = field(S, +i, 't')[c]; if (d < bd) { bd = d; goal = +i; sneaky = true; } }
-        if (sneaky && c === goal && h.to == null) {
-          h.busy += dt;
-          if (h.busy > 1.2) { h.loot = Math.min(S.gold, R.objs[goal].loot); R.objs[goal].loot = 0; S.gold -= h.loot; h.busy = 0; emit(S, 'steal', { x: h.x, y: h.y, n: h.loot }); }
-          return;
-        }
+  const setT = (u, v) => Object.defineProperty(u, 'tgt', { value: v, writable: true, configurable: true, enumerable: false }); // 参照は保存しない
+  function stepFoe(S, h, dt, sides) {
+    h.cd -= dt; if (h.stun > 0) { h.stun -= dt; return; } h.slow = Math.max(0, h.slow - dt);
+    const c = cell(h), st = h.st, home = at(S.ents[h.e].x, 0), inside = !sameZone(c); if (inside && !st.trade) S.mana = Math.min(manaMax(S), S.mana + .16 * (1 + h.lv * .01) * dt); // 人間の滞在が魔素を生む
+    if (h.tele) { if ((h.tele -= dt) <= 0) leave(S, h, 'tele'); return; }
+    const limit = S.policy === 'spare' ? .5 : st.boss ? .16 : st.army ? .25 : .32; if (!h.flee && !st.trade && h.k !== 'brave' && h.hp < h.max * limit) { panic(S, h); if (h.tele) return; }
+    if (inside && (h.pat -= dt) <= 0 && h.role === 'loot') h.out = 1;
+    if (h.k === 'priest' && !h.flee && h.cd <= 0 && (h.heals ??= 10) > 0) { const w = sides.foes.filter(q => q.hp < q.max * .85 && dist(q, h) <= 3 && !q.gone && q.hp > 0).sort((a, b) => a.hp / a.max - b.hp / b.max)[0]; if (w) { h.heals--; const n = 14 + h.lv * .4; w.hp = Math.min(w.max, w.hp + n); h.cd = st.rate; h.atkT = S.t; emit(S, 'heal', { x: w.x, y: w.y, n: Math.round(n) }); return; } }
+    const prof = h.k === 'thief' ? 't' : h.k === 'sapper' ? 'd' : 'h'; let goalI = null, run = h.flee || h.out || h.loot;
+    if (run) { goalI = home; if (c < W && h.to == null && Math.abs(h.x - S.ents[h.e].x) <= 1) return leave(S, h, 'exit'); }
+    else if (st.trade) { goalI = at(D.THRONE[0], D.THRONE[1] - 2); if (field(S, goalI, 'h')[c] >= INF) { h.out = 1; return; } if (c === goalI && h.to == null) { if ((h.busy += dt) > 3) { const g = Math.round(50 + S.day * 5 + S.fame * .5 + S.stats.dug * .05); S.gold += g; S.fame += 3; h.out = 1; h.busy = 0; emit(S, 'gold', { x: h.x, y: h.y, n: g }); say(S, `商いが成立し、${g}Gを得た`); } return; } }
+    else {
+      const foes = sides.mine.concat(sides.wild.filter(w => !w.cow)), v = h.k === 'thief' ? near(S, h, foes, .8, true) : near(S, h, foes, st.range, true); if (v) { if (h.cd <= 0) { h.cd = st.rate; strike(S, h, v, st.atk, foes); } return; }
+      if (h.role === 'core') {
+        const th = pos(THR); goalI = THR;
+        if (dist(h, th) <= Math.max(1.2, st.range * .8) && los(S, h, th, true)) { if (h.cd <= 0) { h.cd = st.rate; h.atkT = S.t; S.core -= st.atk; emit(S, 'core', { ...th, n: Math.round(st.atk) }); if (S.t - (S.last.core ?? -99) > 20) { S.last.core = S.t; say(S, '魔王核が攻撃されている', 1); } if (S.core <= 0) { S.core = 0; S.over = true; emit(S, 'over', {}); } } return; }
+      } else {
+        let bd = INF; for (const i in S.objs) { const o = S.objs[i]; if (((o.k === 'chest' && o.loot > 0) || o.k === 'cache') && S.seen[i]) { const d = field(S, +i, prof === 'd' ? 'h' : prof)[c]; if (d < bd) { bd = d; goalI = +i; } } }
+        if (goalI != null && c === goalI && h.to == null) { if ((h.busy += dt) > 1.3) { const o = S.objs[c]; h.loot = o.k === 'chest' ? o.loot : o.gold; h.busy = 0; if (o.k === 'chest') { o.loot = 0; o.cd = 25; } else delete S.objs[c]; emit(S, 'steal', { x: h.x, y: h.y, n: h.loot }); } return; }
+        if (goalI == null) { if (h.aim == null || c === h.aim || field(S, h.aim, 'h')[c] >= INF) { const f = field(S, c, 'h', 26), o = []; for (let i = W * 3; i < N; i++) if (f[i] < INF && f[i] > 3) o.push(i); if (!o.length) { h.out = 1; return; } h.aim = pick(o); } goalI = h.aim; }
       }
     }
-    if (!sneaky) {
-      const foes = allies(S), v = near(S, h, foes, h.st.range, true);
-      if (v) { if (h.cd <= 0) { h.cd = h.st.rate; strike(S, h, v, h.st.atk, foes); } return; }
-      const th = { x: D.THRONE[0], y: D.THRONE[1] };
-      if (dist(h, th) <= Math.max(1.2, h.st.range * .8) && los(S, h, th, true)) {
-        if (h.cd <= 0) {
-          h.cd = h.st.rate; h.atkT = R.t; S.core -= h.st.atk; emit(S, 'core', { ...th, n: Math.round(h.st.atk) });
-          if (S.core <= 0) { S.core = 0; S.phase = 'over'; emit(S, 'over', {}); }
-        }
-        return;
-      }
-    }
-    const prof = h.k === 'thief' ? 't' : h.k === 'sapper' ? 'd' : 'h';
-    walk(S, h, field(S, goal, prof), dt, spd, n => {
-      const o = S.objs[n];
-      if (S.tiles[n] !== T.FLOOR) {
-        h.busy += dt; h.atkT = R.t;
-        if (h.busy > 1.5) { h.busy = 0; S.tiles[n] = T.FLOOR; changed(S); emit(S, 'breach', { x: n % W, y: n / W | 0 }); }
-        return false;
-      }
-      if (o?.k === 'door') {
-        if (h.cd <= 0) {
-          h.cd = h.st.rate; h.atkT = R.t; const r = R.objs[n]; r.hp -= h.st.atk; r.hot = R.t; emit(S, 'knock', { x: n % W, y: n / W | 0 });
-          if (r.hp <= 0) { delete S.objs[n]; delete R.objs[n]; changed(S); emit(S, 'break', { x: n % W, y: n / W | 0 }); }
-        }
-        return false;
-      }
+    let f = field(S, goalI, run && prof === 'd' ? 'h' : prof), sp = st.spd * (h.slow > 0 ? D.OBJ.swamp.slow : 1) * (h.flee ? 1.15 : 1);
+    if (f[c] >= INF) f = field(S, goalI, 'd'); // 道がなければ掘ってでも進む
+    walk(S, h, f, dt, sp, n => {
+      const o = S.objs[n], e = n < W * (GATE + 1) ? entAt(S, n) : null;
+      if (S.tiles[n] !== T.FLOOR) { h.dig = (h.dig || 0) + dt; h.atkT = S.t - (S.t * 3 % 1) * .3; if (h.dig > (h.k === 'sapper' ? 1.5 : 4)) { h.dig = 0; if (S.t - (S.last.breach ?? -99) > 25) { S.last.breach = S.t; say(S, '侵入者が岩壁を掘り抜いている', 1); } digDone(S, n, true); } return false; }
+      if (e?.closed && e.hp > 0) { if (h.cd <= 0) { h.cd = st.rate; h.atkT = S.t; e.hp -= st.atk; emit(S, 'knock', pos(n)); if (S.t - (S.last.siege ?? -99) > 20) { S.last.siege = S.t; say(S, run ? '閉じ込められた侵入者が門を叩いている' : '入口の門が攻撃されている', 1); } if (e.hp <= 0) { e.hp = 0; e.closed = false; changed(S, n); say(S, '入口の門が破られた', 1); emit(S, 'break', pos(n)); } } return false; }
+      if (o?.k === 'door') { if (h.cd <= 0) { h.cd = st.rate; h.atkT = S.t; o.hp -= st.atk; o.hot = S.t; emit(S, 'knock', pos(n)); if (o.hp <= 0) { delete S.objs[n]; changed(S); emit(S, 'break', pos(n)); } } return false; }
       return true;
     });
   }
 
   // ---------- 魔王の操作 ----------
-  function order(S, i) {
-    const k = S.run?.king; if (!k || k.dead || S.tiles[i] !== T.FLOOR) return false;
-    // 進行中の一歩を取り消し、いまの足場から向かい直す(逆走でも引っかからない)
-    if (k.to != null) { const c = cell(k); if (field(S, i, 'm')[k.to] > field(S, i, 'm')[c]) k.to = c; }
-    k.dest = i; return true;
-  }
+  function order(S, i) { const k = S.king; if (k.dead || S.tiles[i] !== T.FLOOR || !S.seen[i]) return false; const f = field(S, i, 'm'), c = cell(k); if (f[c] >= INF) return false; if (k.to != null && f[k.to] > f[c]) k.to = c; k.dest = i; return true; }
   function cast(S, k, x, y) {
-    const R = S.run, d = D.SPELL[k]; if (S.phase !== 'battle') return '戦闘中しか使えない';
-    if (R.king.dead) return '魔王は復活を待っている';
-    if (R.cds[k] > 0) return 'まだ唱えられない';
-    if (R.mana < d.mana) return '魔力が足りない';
-    if (!d.aim) { x = R.king.x; y = R.king.y; }
-    const p = { x, y }, pw = 1 + .3 * perk(S, 'spell');
-    if (k === 'summon' && S.tiles[at(Math.round(x), Math.round(y))] !== T.FLOOR) return '床の上に召喚しよう';
-    R.mana -= d.mana; R.cds[k] = d.cd; R.king.atkT = R.t;
-    if (k === 'fire') { for (const h of R.heroes) if (dist(h, p) <= d.r) hurt(S, h, (38 + S.king.lv * 7) * pw, R.king, true); }
-    if (k === 'fear') { for (const h of R.heroes) if (dist(h, p) <= d.r) h.stun = Math.max(h.stun, h.st.boss ? 1.5 : 3); }
-    if (k === 'heal') { for (const u of allies(S)) if (dist(u, p) <= d.r) u.hp = Math.min(u.max, u.hp + u.max * .45 * pw); }
-    if (k === 'summon') {
-      const i = at(Math.round(x), Math.round(y));
-      for (let n = 0; n < 3; n++) { const st = monStat(S, { k: 'skeleton', lv: Math.min(10, 1 + S.king.lv / 2 | 0) }); R.mons.push({ k: 'skeleton', st, x: i % W, y: i / W | 0, home: i, hp: st.hp * .7, max: st.hp, cd: n * .2, temp: 16, face: 1, ox: (n - 1) * .25 }); }
-    }
+    const d = D.SPELL[k]; if (S.king.dead && k !== 'eye') return '魔王は復活を待っている'; if (S.cds[k] > 0) return 'まだ唱えられない'; if (S.mana < d.mana) return '魔素が足りない'; if (!d.aim) { x = S.king.x; y = S.king.y; }
+    const p = { x, y }, i = at(clamp(Math.round(x), 0, W - 1), clamp(Math.round(y), 0, H - 1)), pw = 1 + .3 * perk(S, 'spell');
+    if (k === 'summon' && (S.tiles[i] !== T.FLOOR || !S.seen[i] || !linked(S, i))) return '迷宮の床の上に召喚しよう'; if (k !== 'eye' && !S.seen[i]) return '霧の中には届かない';
+    S.mana -= d.mana; S.cds[k] = d.cd; S.king.atkT = S.t; const hit = S.foes.filter(h => !h.gone && h.hp > 0 && !h.st.trade && dist(h, p) <= d.r), wl = S.units.filter(u => u.side === 'wild' && !u.cow && S.seen[u.home] && dist(u, p) <= d.r);
+    if (k === 'fire') for (const h of [...hit, ...wl]) hurt(S, h, (38 + S.king.lv * 7) * pw, S.king, true);
+    if (k === 'fear') for (const h of hit) stun(S, h, h.st.boss ? 1.5 : 3);
+    if (k === 'heal') for (const u of [S.king, ...S.units]) if ((u.king ? !u.dead : u.side === 'mine' && !u.down) && dist(u, p) <= d.r) u.hp = Math.min(u.max, u.hp + u.max * .45 * pw);
+    if (k === 'eye') { reveal(S, i, d.r); const l = S.lairs.find(l => l.state === 'hidden' && Math.hypot(l.x - x, l.y - y) <= d.r); if (l) { l.spied = 1; say(S, `魔眼が「${l.name}」を捉えた。道をつなげば踏み込める`); } }
+    if (k === 'summon') for (let n = 0; n < 3; n++) addUnit(S, 'skeleton', 'mine', i, { lv: Math.min(12, 1 + S.king.lv / 2 | 0), temp: 18, ox: (n - 1) * .25, cd: n * .2 });
     emit(S, 'cast', { k, x, y, r: d.r }); return null;
   }
+  function perkChoices(S) { const r = rng(S.seed + (S.king.lv - S.pend) * 104729), p = Object.keys(D.PERK), out = []; while (out.length < 3) out.push(p.splice(r() * p.length | 0, 1)[0]); return out; }
+  function choosePerk(S, k) { if (!S.pend || !perkChoices(S).includes(k)) return; S.king.perks[k] = perk(S, k) + 1; S.pend--; if (k === 'core') S.core += 120; for (const u of S.units) if (u.side === 'mine') { const o = u.max; u.st = monStat(S, u); u.max = u.st.hp; if (!u.down) u.hp += Math.max(0, u.max - o); } }
+  const doom = (S, id) => { const u = S.units.find(q => q.id === id && q.side === 'wild'); if (!u?.cow) return 'まず弱らせよう'; u.doom = 1; hurt(S, u, 1e6, S.king, true); S.units = S.units.filter(q => !q.gone); return null; };
 
-  // ---------- 1日の終わり ----------
-  function finish(S) {
-    const R = S.run, rep = { day: S.day, ...R.rep, income: income(S), revive: 0, downed: 0 };
-    S.gold += rep.income;
-    for (const m of S.mons) if (m.down) { const c = reviveCost(m); if (S.gold >= c) { S.gold -= c; rep.revive += c; m.down = false; } else rep.downed++; }
-    S.core = Math.min(coreMax(S), Math.round(S.core + coreMax(S) * .15));
-    S.report = rep; S.run = null; changed(S);
-    S.phase = S.day === D.FINAL_DAY && !S.endless ? 'won' : 'build';
-    S.day++; emit(S, 'finish', { won: S.phase === 'won' });
-  }
-  function perkChoices(S) {
-    const r = rng(S.seed + (S.king.lv - S.pend) * 104729), p = Object.keys(D.PERK), out = [];
-    while (out.length < 3) out.push(p.splice(r() * p.length | 0, 1)[0]);
-    return out;
-  }
-  function choosePerk(S, k) {
-    if (!S.pend || !perkChoices(S).includes(k)) return;
-    S.king.perks[k] = perk(S, k) + 1; S.pend--; if (k === 'core') S.core += 120;
-  }
-  const goEndless = S => { if (S.phase === 'won') { S.phase = 'build'; S.endless = true; } };
-
-  return { T, W, H, ENT, THR, INF, at, inb, cell, dist, rng, create, load, save, init, perk, count, price, cap, capUsed, coreMax, manaMax, income, xpNeed, monStat, kingStat, objPower, upCost, reviveCost,
-    field, route, reserved, monAt, spotErr, dig, fill, place, moveMon, upgrade, sell, revive, wave, start, step, order, cast, perkChoices, choosePerk, goEndless };
+  return { T, W, H, N, THR, GATE, INF, at, inb, pos, cell, dist, rng, create, load, save, perk, count, price, unlocked, owned, cap, capUsed, coreMax, manaMax, upkeep, jail, xpNeed, tier, power, pull, rates, monStat, kingStat, objPower, upCost, reviveCost, refund, gateMax, gateUp, tameCost,
+    field, route, linked, reserved, monAt, mine, entAt, spotErr, jobErr, job, hireImp, place, moveMon, upgrade, sellObj, sellMon, rally, tame, doom, ransom, corrupt, corruptCost, setWidth, setGate, fixGate, send, step, order, cast, perkChoices, choosePerk };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;

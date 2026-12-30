@@ -5,47 +5,36 @@ const { chromium } = require('playwright'), path = require('path'), out = proces
   const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) bad++; };
   await Promise.all([['ipad', [1180, 820]], ['ipad-p', [820, 1180]], ['phone', [390, 844]]].map(async ([name, vp]) => {
     const c = await b.newContext({ viewport: { width: vp[0], height: vp[1] }, hasTouch: true, deviceScaleFactor: 1 }), p = await c.newPage(), errs = [];
-    p.on('pageerror', e => errs.push(e.message)); await p.route(/^https/, r => r.abort());
-    const shot = n => out && p.screenshot({ path: `${out}/${name}-${n}.png` });
-    const st = f => p.evaluate(f);
-    const tapTile = async (x, y) => { const q = await p.evaluate(([x, y]) => { const r = document.getElementById('cv').getBoundingClientRect(), c = __game.cam; return [r.left + c.x + (x + .5) * c.z, r.top + c.y + (y + .5) * c.z]; }, [x, y]); await p.touchscreen.tap(...q); };
-    await p.goto(url); await p.waitForTimeout(300); await shot('1title');
-    await p.tap('[data-a=new]'); await p.tap('#zfit');
-    await p.tap('[data-tool=spike]'); await tapTile(5, 5); await tapTile(8, 5);
-    await p.tap('[data-tab=mon]'); await p.tap('[data-tool=goblin]'); await tapTile(10, 5); await tapTile(12, 9);
-    ok(await st(() => Object.keys(__game.S.objs).length === 2 && __game.S.mons.length === 2), name + ' 罠2つと魔物2体を配置');
-    await p.tap('[data-tab=work]'); await tapTile(4, 4);
-    ok(await st(() => __game.S.tiles[4 * 24 + 4] !== 0), name + ' 掘削(床または岩盤)'); await shot('2build');
-    await p.tap('#undo'); await p.tap('[data-tab=mon]'); await tapTile(10, 5); ok(await p.isVisible('.info'), name + ' 魔物の詳細を表示'); await shot('3info');
-    await p.reload(); await p.tap('[data-a=cont]'); ok(await st(() => __game.S.mons.length === 2), name + ' 保存からの再開');
-    await p.tap('#go'); await p.waitForTimeout(400); await tapTile(12, 7); await p.waitForTimeout(4500); await shot('4battle');
-    await p.tap('[data-spell=fire]'); await tapTile(5, 5); await p.tap('#speed'); await p.tap('#speed');
-    await p.waitForSelector('.sheet', { timeout: 60000 }); await shot('5report');
-    for (let i = 0; i < 9 && await p.isVisible('.sheet button'); i++) await p.tap('.sheet button');
-    ok(await st(() => __game.S.day === 2 && __game.S.phase === 'build'), name + ' 2日目へ進む');
-    ok(await st(() => document.documentElement.scrollWidth <= innerWidth), name + ' 横はみ出しなし');
-    // なぞり掘り + 1回の取り消し、ピンチ拡大
-    const pos = (x, y) => p.evaluate(([x, y]) => { const r = document.getElementById('cv').getBoundingClientRect(), c = __game.cam; return [r.left + c.x + (x + .5) * c.z, r.top + c.y + (y + .5) * c.z]; }, [x, y]);
-    const floors = () => st(() => __game.S.tiles.filter(t => t === 1).length);
-    await p.tap('#zfit'); await p.tap('[data-tab=work]'); if (!await p.isVisible('.card.on[data-tool=dig]')) await p.tap('[data-tool=dig]');
-    const f0 = await floors(); await p.mouse.move(...await pos(5, 6)); await p.mouse.down(); await p.mouse.move(...await pos(9, 6), { steps: 6 }); await p.mouse.up();
-    const f1 = await floors(); await p.tap('#undo'); ok(f1 >= f0 + 3 && await floors() === f0, `${name} なぞり掘り ${f1 - f0}マスを一度で取り消し`);
-    const cdp = await c.newCDPSession(p), [mx, my] = await pos(8, 8), z0 = await st(() => __game.cam.z), T = d => [{ x: mx - d, y: my, id: 1 }, { x: mx + d, y: my, id: 2 }];
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: T(20) }); for (const d of [30, 45, 60]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: T(d) }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    ok(await st(() => __game.cam.z) > z0 * 1.4 && await floors() === f0, name + ' ピンチ拡大(誤掘りなし)');
-    // 寸法変更の直後(次フレームの前)でも地図が消えていないこと
-    ok(await st(() => new Promise(r => { const v = document.getElementById('cv'), q = document.getElementById('panel'); q.style.paddingTop = '40px'; q.style.paddingLeft = '40px';
-      new ResizeObserver((_, o) => { o.disconnect(); r(v.getContext('2d').getImageData(v.width >> 1, v.height >> 1, 1, 1).data[3] === 255); }).observe(v); })), name + ' リサイズ直後も描画済み');
-    // 敗北 → この日からやり直し
-    await p.tap('#go'); await st(() => { const S = __game.S; S.core = 1; S.run.king.dead = 1e9; S.run.mons = []; });
-    await p.waitForSelector('[data-a=retry]', { timeout: 60000 }); await p.tap('[data-a=retry]');
-    ok(await st(() => __game.S.day === 2 && __game.S.phase === 'build' && __game.S.core === 500), name + ' 敗北後のやり直し');
-    if (out) { // 終盤の盤面を作って見た目と負荷を確認
-      await st(() => { const S = __game.S, D = DATA; S.day = 20; S.gold = 99999; S.king.perks.cap = 12;
-        const r = Sim.route(S).filter(i => !Sim.spotErr(S, i)), k = [...Object.keys(D.OBJ).filter(q => q !== 'door'), ...Object.keys(D.MON)]; r.forEach((i, n) => n > 3 && Sim.place(S, k[n % k.length], i)); });
-      await p.tap('[data-tab=trap]'); await shot('6late'); await p.tap('#go'); await p.waitForTimeout(9000); await shot('7late');
-      console.log(name, 'fps', await st(() => new Promise(r => { let n = 0; const t = performance.now(), f = () => { n++; performance.now() - t > 1500 ? r(Math.round(n / 1.5)) : requestAnimationFrame(f); }; f(); })));
-    }
+    p.setDefaultTimeout(12000); p.on('pageerror', e => errs.push(e.message)); await p.route(/^https/, r => r.abort());
+    const shot = n => out && p.screenshot({ path: `${out}/${name}-${n}.png` }), st = (f, a) => p.evaluate(f, a);
+    const pos = (x, y) => st(([x, y]) => { const r = document.getElementById('cv').getBoundingClientRect(), c = __game.cam; return [r.left + c.x + (x + .5) * c.z, r.top + c.y + (y + .5) * c.z]; }, [x, y]);
+    const tap = async (x, y) => p.touchscreen.tap(...await pos(x, y)), tab = t => p.tap(`[data-tab=${t}]`);
+    try {
+      await p.goto(url); await p.waitForTimeout(300); await shot('1title'); await p.tap('[data-a=new]'); await p.waitForTimeout(500); await shot('2start');
+      await st(() => { for (const k in __game.S.clock) __game.S.clock[k] = 9; }); // 来客を止めて操作を確かめる
+      await tab('work'); await p.tap('[data-tool=dig]'); await st(() => __game.look(46, 9)); await p.mouse.move(...await pos(47, 9)); await p.mouse.down(); await p.mouse.move(...await pos(43, 9), { steps: 6 }); await p.mouse.up();
+      ok(await st(() => Object.keys(__game.S.jobs).length >= 3), name + ' なぞって掘削を指示'); await p.tap('#speed'); await p.tap('#speed'); await p.waitForFunction(() => __game.S.stats.dug >= 5, null, { timeout: 12000 }); ok(await st(() => __game.S.gold > 320), name + ' インプが鉱脈を掘り金を得る');
+      await tab('trap'); await p.tap('[data-tool=spike]'); await tap(48, 7); await tab('mon'); await p.tap('[data-tool=goblin]'); await tap(48, 10); await tap(48, 8); ok(await st(() => Object.values(__game.S.objs).some(o => o.k === 'spike') && __game.S.units.filter(u => u.side === 'mine').length === 2), name + ' 罠と魔物を配置'); await shot('3build');
+      await p.tap('[data-tool=goblin]'); await tap(48, 10); ok(await p.isVisible('.info [data-act=follow]'), name + ' 魔物の詳細'); await p.tap('[data-act=follow]'); await p.tap('[data-act=close]');
+      await tap(48, 5); await p.waitForFunction(() => Math.round(__game.S.king.y) === 5); ok(true, name + ' タップで魔王が移動');
+      await st(() => __game.look(48, 4)); await tap(48, 2); await p.tap('[data-act=gate]'); ok(await st(() => __game.S.ents.at(-1).closed), name + ' 入口を閉鎖'); await shot('4gate'); await p.tap('[data-act=gate]'); await p.tap('[data-act=width][data-n="1"]'); ok(await st(() => __game.S.ents.at(-1).w === 1), name + ' 入口を狭める'); await p.tap('[data-act=close]');
+      await tab('info'); await p.tap('[data-k=capture]'); ok(await st(() => __game.S.policy === 'capture'), name + ' 方針の変更'); await shot('5info');
+      await st(() => __game.look(48, 9)); const cdp = await c.newCDPSession(p), [mx, my] = await pos(48, 9), z0 = await st(() => __game.cam.z), Q = d => [{ x: mx - d, y: my, id: 1 }, { x: mx + d, y: my, id: 2 }]; await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: Q(20) }); for (const d of [28, 36, 44]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: Q(d) }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); ok(await st(() => __game.cam.z) > z0 * 1.2, name + ' ピンチ拡大');
+      const mb = await p.locator('#mini').boundingBox(); await p.touchscreen.tap(mb.x + mb.width * .2, mb.y + mb.height * .7); ok(await st(() => __game.cam.x > -1800), name + ' 全体図で移動');
+      await p.tap('#menu'); await p.tap('[data-a=title]'); await p.reload(); await p.tap('[data-a=cont]'); ok(await st(() => __game.S.ents.at(-1).w === 1 && __game.S.units.filter(u => u.side === 'mine').length === 2), name + ' 保存からの再開');
+      // 大規模な終盤を作り、負荷と見た目を確かめる
+      await st(() => { const S = __game.S, D = DATA, r = Sim.rng(4); S.seen.fill(1); for (let i = 0; i < 96 * 72; i++) S.dirty.push(i); S.gold = 9999; S.king.lv = 20; S.danger = 80; S.policy = 'kill'; for (const l of S.lairs) l.state = l.id < 3 ? 'owned' : 'wild'; Sim.setWidth(S, S.ents.at(-1), 3);
+        for (let y = 8; y < 14; y++) for (let x = 41; x < 56; x++) if (S.tiles[y * 96 + x] !== 1) S.tiles[y * 96 + x] = 1; S.fields.clear(); const k = [...Object.keys(D.OBJ).filter(k => D.OBJ[k].tab !== 'wild'), ...Object.keys(D.MON).filter(k => k !== 'fallen')]; let n = 0; for (let y = 8; y < 14; y++) for (let x = 41; x < 56; x++) if (x !== 48 && (x + y) % 2) Sim.place(S, k[n++ % k.length], y * 96 + x);
+        Sim.send(S, '王国軍', [...Array(12).fill('soldier'), 'slayer', 'mage', 'priest', 'knight', 'thief', 'sapper', 'archer'], 'core'); __game.look(48, 8); });
+      await p.tap('#speed'); await p.waitForTimeout(6500); await shot('6late');
+      const fps = await st(() => new Promise(r => { let n = 0; const t = performance.now(), f = () => { n++; performance.now() - t > 1500 ? r(Math.round(n / 1.5)) : requestAnimationFrame(f); }; f(); })); console.log(name, 'fps', fps, await st(() => __game.S.foes.length + '人/' + __game.S.units.length + '体'));
+      await st(() => { __game.cam.z = 9; __game.look(48, 36); }); await p.waitForTimeout(700); await shot('7map');
+      await st(() => __game.S.pend = 1); await p.tap('#power'); await p.tap('.perks button'); ok(await st(() => __game.S.pend === 0), name + ' 力の選択');
+      // 朝の記録 → 敗北 → やり直し
+      await st(() => { __game.S.t = Math.ceil(__game.S.t / 100) * 100 - .2; __game.S.core = 400; }); await p.waitForTimeout(700); const day = await st(() => __game.S.day); await st(() => { const S = __game.S; S.core = 1; S.king.dead = 1e9; S.units = []; S.foes.push({ hero: 1, id: 1e6, k: 'soldier', g: 0, role: 'core', e: 2, lv: 1, x: 48, y: 13, cd: 0, stun: 0, slow: 0, loot: 0, busy: 0, pat: 99, face: 1, hp: 999, max: 999, st: { ...DATA.HERO.soldier, spd: 1 } }); });
+      await p.tap('[data-a=retry]'); ok(await st(d => __game.S.day === d && !__game.S.over && __game.S.core > 100, day), name + ' 敗北後、今朝からやり直し');
+      ok(await st(() => document.documentElement.scrollWidth <= innerWidth), name + ' 横はみ出しなし');
+    } catch (e) { ok(false, name + ' ' + e.message.split('\n').slice(0, 4).join(' ')); await shot('fail'); }
     ok(!errs.length, name + ' JSエラーなし ' + errs.join('|')); await c.close();
   }));
   await b.close(); process.exit(bad ? 1 : 0);

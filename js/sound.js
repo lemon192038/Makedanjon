@@ -5,7 +5,7 @@ const Sound = (() => {
   const DEF = { // 波形, 開始Hz, 終了Hz, 長さ, 音量
     slash: ['sawtooth', 320, 120, .07, .05], claw: ['sawtooth', 480, 90, .1, .07], trap: ['square', 160, 60, .12, .07], boom: ['triangle', 150, 40, .25, .18],
     kill: ['square', 420, 90, .16, .06], dig: ['triangle', 190, 70, .08, .16], place: ['triangle', 260, 420, .1, .14], gold: ['sine', 880, 1320, .12, .08], up: ['sine', 440, 990, .22, .1],
-    err: ['square', 140, 110, .12, .05], core: ['sawtooth', 110, 45, .3, .14], boss: ['sawtooth', 90, 55, .9, .14], start: ['sawtooth', 130, 260, .5, .09], level: ['sine', 520, 1560, .4, .12], cast: ['sawtooth', 700, 80, .3, .08], win: ['triangle', 392, 784, .7, .15],
+    gate: ['square', 90, 60, .3, .07], err: ['square', 140, 110, .12, .05], core: ['sawtooth', 110, 45, .3, .14], boss: ['sawtooth', 90, 55, .9, .14], start: ['sawtooth', 130, 260, .5, .09], level: ['sine', 520, 1560, .4, .12], cast: ['sawtooth', 700, 80, .3, .08], win: ['triangle', 392, 784, .7, .15],
   };
   function unlock() { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume().catch(() => {}); } catch {} }
   function play(k) {
