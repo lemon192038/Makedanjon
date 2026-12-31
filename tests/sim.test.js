@@ -87,7 +87,7 @@ test('探検: 出ている間は枠を使い、成功すると金と品、失敗
 });
 test('魔物の絵: 魔物・侵入者・魔王の86点すべてに画像があり、寸法が正しい', () => {
   const P = new Function(require('fs').readFileSync(__dirname + '/../js/sprites.js', 'utf8') + ';return SPRITES')(), ks = [...Object.keys(D.MON), ...Object.keys(D.HERO), 'imp', 'king', 'kingfull']; assert.deepEqual(Object.keys(P).sort(), ks.sort()); assert.equal(new Set(Object.values(P).map(q => q[0])).size, 86);
-  for (const k of ks) { const [b, l, t, w, h] = P[k]; assert.equal(Buffer.from(b, 'base64').toString('latin1', 8, 12), 'WEBP', k); assert.ok(l < 0 && l + w > 0 && t < 0 && w < 2.2 && h < 2, k); }
+  for (const k of ks) { const [b, l, t, w, h] = P[k]; assert.equal(Buffer.from(b, 'base64').toString('latin1', 8, 12), 'WEBP', k); assert.ok(l < 0 && l + w > 0 && t < 0 && w < 2.7 && h < 2, k); }
 });
 test('魔王はボタンを押したときだけ、向いている方向を攻撃する', () => {
   const mkv = () => { const S = mk(13); S.tiles[at(47, 11)] = S.tiles[at(49, 11)] = T.FLOOR; for (const x of [47, 49]) { const f = { hero: 1, id: x, k: 'villager', g: 0, role: 'loot', e: 0, lv: 0, x, y: 12, cd: 99, stun: 99, slow: 0, loot: 0, busy: 0, pat: 99, face: 1 }; f.st = Sim.monStat ? { ...D.HERO.villager } : 0; f.hp = f.max = 500; S.foes.push(f); } S.king.x = 48; S.king.y = 12; return S; };

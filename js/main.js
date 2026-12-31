@@ -429,7 +429,7 @@
     if (Art.tex.floor) { g.beginPath(); g.rect(0, fy, w, h - fy); skin('floor', .8); const q = g.createLinearGradient(0, fy, 0, fy + h * .16); q.addColorStop(0, '#1a0812e0'); q.addColorStop(1, '#3a102040'); g.fillStyle = q; g.fillRect(0, fy, w, h); } else { g.fillStyle = '#3a1720'; g.fillRect(0, fy, w, h); g.fillStyle = '#4d222b';
     for (let r = 0; r < 7; r++) for (let q = -1; q < 13; q++) { const rh = h * .035 * (1 + r * .25), y = fy + h * .012 + r * rh * 1.05, bw = w / 11; g.fillRect(q * bw + (r % 2) * bw / 2, y, bw - 4 * dpr, rh - 4 * dpr); } }
     for (const x of wide ? [.47, .96] : [.08, .92]) Art.torch(g, w * x, fy - ks * .5, ks * .3, now + x);
-    if (Art.pics.kingfull) Art.unit(g, 'kingfull', kx, fy - ks * .12, ks * .62, { t: now, ow: .5 }); else Art.throne(g, kx, fy - ks * .2, ks * .98, now, 1, .45), Art.unit(g, 'king', kx, fy - ks * .1, ks * .72, { t: now, ow: .5 });
+    if (Art.pics.kingfull) { const l = w * (wide ? .435 : .015), r = w * .985, K = Math.min(ks * .62, (r - l) / 2.54); Art.unit(g, 'kingfull', Math.min(Math.max(kx, l + K * 1.2), r - K * 1.34), fy - ks * .12, K, { t: now, ow: .5 }); } else Art.throne(g, kx, fy - ks * .2, ks * .98, now, 1, .45), Art.unit(g, 'king', kx, fy - ks * .1, ks * .72, { t: now, ow: .5 });
     const m = ['orc', 'slime', 'skeleton', 'goblin'], s = ks * .3;
     m.forEach((k, i) => { const p = [[-.62, .1], [-.38, .2], [.3, .2], [.5, .1]][i]; Art.unit(g, k, kx + ks * p[0] * (wide ? 1 : .88), fy + ks * p[1] - s * .3, s, { t: now + i, face: p[0] > 0 ? -1 : 1, ow: .7 }); });
     if (!wide) { const q = g.createLinearGradient(0, h * .5, 0, h * .66); q.addColorStop(0, '#2b0f1800'); q.addColorStop(1, '#2b0f18'); g.fillStyle = q; g.fillRect(0, h * .5, w, h); }

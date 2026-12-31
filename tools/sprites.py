@@ -112,9 +112,9 @@ def people():
     i = gob('#c4382a', '#3a2420', gsk, 1.15); i = eyes(i, [(131, 206), (153, 207)], '#ffd24a', 3.6); tail = paint([(206, 300), (262, 316), (290, 270), (284, 232), (300, 240), (306, 214), (282, 214), (274, 236), (280, 266), (258, 300), (212, 288)], '#a32c22', .4); o['imp'] = over(move(wings('#8c2a24', 160, 200, .62), 34, 28), tail, move(pickaxe(), 10, 60, .95, 0, (66, 230)), move(HORNS, 0, 62, .62, -4, (146, 112)), i)
     return o
 def king(): # 本来の比率(題字用)と、遠目にも頭と胸が見えるよう上半身を大きくした迷宮用
-    a = Image.open(f'{R}/base/king.png'); w, h = a.size; W, H = 620, 620; e = np.clip(np.minimum(np.arange(w), w - 1 - np.arange(w)) / 46, 0, 1); q = np.asarray(a).copy(); t = np.where(np.arange(w) > 640, np.clip(np.arange(h)[:, None] / 60, 0, 1), 1); q[..., 3] = (q[..., 3] * e * t).astype('uint8'); a = Image.fromarray(q) # 画像の端で切れた翼をぼかす
+    a = Image.open(f'{R}/base/king.png'); w, h = a.size; W, H = 706, 700 # 見切れていた翼・外套・裾は描き足し済み
     n = np.asarray(a).astype('f'); n[..., :3] *= n[..., 3:] / 255
-    ys = np.interp(np.arange(H), [0, 330, H - 1], [0, 370, h - 1]); xs = np.interp(np.arange(W), [0, 130, 490, W - 1], [0, 330, 780, w - 1])
+    ys = np.interp(np.arange(H), [0, 391, H - 1], [0, 438, h - 1]); xs = np.interp(np.arange(W), [0, 165, 525, W - 1], [0, 418, 868, w - 1])
     from scipy.ndimage import map_coordinates, gaussian_filter
     g = np.stack([gaussian_filter(n[..., c], (.8, .9)) for c in range(4)], -1); Y, X = np.meshgrid(ys, xs, indexing='ij'); o = np.stack([map_coordinates(g[..., c], [Y, X], order=1) for c in range(4)], -1); o[..., :3] /= np.maximum(o[..., 3:], 1) / 255
     o[..., :3] = np.clip(o[..., :3] * 1.18 + 6, 0, 255); m = Image.fromarray(np.clip(o, 0, 255).astype('uint8')); p = Image.new('RGBA', (W + 40, H + 30)); p.paste(m, (20, 20)); return glow(p, '#c43a7a', 6, .55), a
@@ -125,7 +125,7 @@ REF = dict(goblin=[('goblin', 254), ('highgoblin', 345), ('goblinmage', 330), ('
            skeleton=[('skeleton', 357), ('skelarcher', 352), ('skelknight', 398), ('lich', 405), ('deathknight', 415), ('undeadking', 412)], spider=[('spider', 330), ('venomspider', 336), ('ironspider', 400), ('arachne', 425), ('queenspider', 434), ('abyssspider', 385)],
            slime=[('slime', 199), ('poisonslime', 210), ('metalslime', 225), ('magmaslime', 234), ('kingslime', 262), ('emperorslime', 254)], bat=[('bat', 430), ('bigbat', 450), ('eyebat', 440), ('vampire', 430), ('vampirelord', 465), ('trueancestor', 460)],
            warlock=[('warlock', 410), ('pyromancer', 395), ('icewitch', 435), ('necromancer', 405), ('archmage', 420), ('magusking', 465)], minotaur=[('minotaur', 394), ('redminotaur', 433), ('armorminotaur', 435), ('minogeneral', 441), ('minoking', 455), ('gozu', 460)],
-           hybrid=[('gobrider', 290), ('gelbone', 420), ('starslime', 420), ('webwitch', 325), ('chimera', 345), ('ogre', 330), ('nightwing', 300), ('bonedragon', 300)],
+           hybrid=[('gobrider', 290), ('gelbone', 420), ('starslime', 420), ('webwitch', 325), ('chimera', 345), ('ogre', 365), ('nightwing', 300), ('bonedragon', 300)],
            human=[('villager', 235), ('warrior', 235), ('thief', 235), ('archer', 235), ('priest', 235), ('mage', 235), ('sapper', 235), ('knight', 235), ('soldier', 235), ('merchant', 235), ('captain', 235), ('sage', 215), ('slayer', 218), ('brave', 208)]) # 合体種の数値は1マスの画素数
 TALL = dict(goblin=1.04, orc=1.12, wolf=.9, dragon=1.2, skeleton=1.08, spider=.86, slime=.5, bat=1.02, warlock=1.1, minotaur=1.18, hybrid=1, human=1) # REF の画素が何マス分か
 def main():
@@ -137,7 +137,7 @@ def main():
             a = tone(Image.open(f'{R}/base/{f}{n}.webp').convert('RGBA'), 1.12, 1.08); u = h / TALL[f]; w = np.asarray(a.getchannel('A')).astype('f'); m = w[int(a.height * .35):].sum(0); mid = float((m * np.arange(a.width)).sum() / m.sum()); a = ImageOps.mirror(a) if k == 'vampire' else a; mid = a.width - mid if k == 'vampire' else mid; put(k, a.transpose(Image.FLIP_LEFT_RIGHT), (0, 0, *a.size), u, mid, a.height - 6 + (.36 * u if k in ('bat', 'bigbat', 'eyebat') else 0), q=min(1, 380 / a.height)) # 吸血鬼だけ右向きの絵。コウモリは浮かせる; im[k] = a
     for k, i in ppl.items():
         box = i.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox(); imp = k == 'imp'; put(k, i.crop(box).transpose(Image.FLIP_LEFT_RIGHT), box, 330 if imp else 290, 165 + PX, 398 + PY, 1 if imp else .88)
-    kg, full = king(); put('king', kg, (0, 0, *kg.size), 400, 350, kg.height - 14, q=.62); f = full; put('kingfull', f, (0, 0, *f.size), 520, 568, f.height - 20, q=.85)
+    kg, full = king(); put('king', kg, (0, 0, *kg.size), 400, 401, kg.height - 14, q=.62); f = full; put('kingfull', f, (0, 0, *f.size), 520, 687, f.height - 20, q=.85)
     im |= ppl | {'king': kg}
     open(f'{R}/../js/sprites.js', 'w').write('// tools/sprites.py が生成。手で編集しない。[画像, 左, 上, 幅, 高さ](1=1マス、足元が原点)\nconst SPRITES = ' + json.dumps(out, separators=(',', ':')) + ';\n'); print(len(out), '体', tot // 1024, 'KB')
     if len(sys.argv) > 1:
