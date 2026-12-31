@@ -104,3 +104,11 @@ test('移動: 全方向になめらかに進み、壁にめり込まず、引っ
   const L = S.lairs.find(l => l.k === 'minotaur'), f = Sim.field(S, at(L.x, L.y), 'm'); let far = -1, bd = 0; for (let i = 0; i < Sim.N; i++) if (f[i] < INF && f[i] > bd) { bd = f[i]; far = i; } Object.assign(m, Sim.pos(at(L.x, L.y))); m.home = far; S.units = [m]; go(S, bd / m.st.spd + 8); assert.equal(Sim.cell(m), far, '迷宮を抜ける');
 });
 test('全数値が有限のまま推移する(方針ごとの自動プレイ)', () => { for (const p of ['kill', 'capture', 'spare']) { const S = run('normal', 21, { policy: p, chests: 3 }, 9).S; for (const k of ['gold', 'mana', 'danger', 'fame', 'core']) assert.ok(Number.isFinite(S[k]) && S[k] >= 0, p + k + S[k]); for (const u of [...S.units, ...S.foes, S.king]) assert.ok(Number.isFinite(u.x) && Number.isFinite(u.hp), u.k); } });
+
+test('設備と地形の絵がすべてそろっている', () => {
+  const { PROPS, TILES } = new Function(require('fs').readFileSync(__dirname + '/../js/scenery.js', 'utf8') + ';return { PROPS, TILES }')();
+  const parts = { spike: ['spike', 'spikehot'], chest: ['chest1', 'chest2', 'chest3', 'chest1e', 'chest2e', 'chest3e'], altar: ['altar', 'altar2'], banner: ['pole', 'cloth'], ritual: ['ritual', 'ritual2'], den: ['den', 'denflag'], cache: ['chest3'] };
+  for (const k in D.OBJ) for (const q of parts[k] || [k]) { assert.ok(PROPS[q], k + ' の絵 ' + q); const [src, , , w, h] = PROPS[q]; assert.ok(src.startsWith('UklG') && w > 0 && w < 1.4 && h > 0 && h < 1.5, q); }
+  for (const k of ['fire', 'sconce', 'throne', 'core', 'pillar', 'lintel', 'bars', 'bed', 'gold0', 'gold1', 'mana0', 'mana1', 'gem0', 'gem1']) assert.ok(PROPS[k], k);
+  for (const k of ['floor', 'rock', 'face', 'wall', 'water', 'lava', 'edge', 'carpet']) assert.ok(TILES[k]?.startsWith('UklG'), k);
+});

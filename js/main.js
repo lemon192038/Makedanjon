@@ -343,7 +343,7 @@
 
   // ---------- 描画 ----------
   // 地形は 12×12 マスの断片に分けて作り置きし、変わった所だけ描き直す(iPad のメモリ対策)
-  const TS = 48, CN = 12, chunks = new Map(); let miniStale = true, budget = 0;
+  const TS = 64, CN = 12, chunks = new Map(); let miniStale = true, budget = 0;
   function chunk(cx, cy) {
     const k = cx + ',' + cy; let c = chunks.get(k);
     if (c && !c.stale) { chunks.delete(k); chunks.set(k, c); return c.cv; }
@@ -422,12 +422,13 @@
     const w = cv.width, h = cv.height, wide = w > h, kx = wide ? w * .72 : w * .5, ks = wide ? Math.min(h * .62, w * .4) : Math.min(w * .72, h * .36), fy = wide ? h * .8 : h * .47;
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#7c1424'; g.fillRect(0, 0, w, h);
     const gr = g.createRadialGradient(kx, fy - ks * .5, 0, kx, fy - ks * .5, Math.max(w, h) * .62); gr.addColorStop(0, '#f0713a'); gr.addColorStop(.35, '#b32a2c'); gr.addColorStop(1, '#4c0d1b'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    // 鍾乳石と床
-    g.fillStyle = '#2b0f18'; g.beginPath(); g.moveTo(0, 0); for (let i = 0; i <= 14; i++) { const x = w * i / 14; g.lineTo(x, h * (.04 + .1 * Math.abs(Math.sin(i * 2.7)))); g.lineTo(x + w / 28, h * .03); } g.lineTo(w, 0); g.fill();
-    g.fillStyle = '#3a1720'; g.fillRect(0, fy, w, h); g.fillStyle = '#4d222b';
-    for (let r = 0; r < 7; r++) for (let q = -1; q < 13; q++) { const rh = h * .035 * (1 + r * .25), y = fy + h * .012 + r * rh * 1.05, bw = w / 11; g.fillRect(q * bw + (r % 2) * bw / 2, y, bw - 4 * dpr, rh - 4 * dpr); }
-    for (const x of wide ? [.47, .96] : [.08, .92]) Art.torch(g, w * x, fy - ks * .5, ks * .3, now + x);
     { const mx = kx + ks * .02, my = fy - ks * .86, r = ks * .36, q = g.createRadialGradient(mx - r * .3, my - r * .3, 0, mx, my, r); q.addColorStop(0, '#ffb09a'); q.addColorStop(.6, '#ee5340'); q.addColorStop(1, '#c42a2c'); g.fillStyle = '#ff7a5a30'; g.beginPath(); g.arc(mx, my, r * 1.12, 0, 7); g.fill(); g.fillStyle = q; g.beginPath(); g.arc(mx, my, r, 0, 7); g.fill(); g.fillStyle = '#a81f2830'; for (const [a, b, s] of [[.3, -.35, .2], [-.4, .1, .14], [.45, .2, .1], [-.1, -.55, .12]]) { g.beginPath(); g.arc(mx + a * r, my + b * r, s * r, 0, 7); g.fill(); } } // 赤い月
+    // 鍾乳石と床。skin は今の輪郭を石の質感で塗る
+    const skin = (k, a) => { const t = Art.tex[k]; if (!t) return; g.save(); g.clip(); g.globalAlpha = a; g.scale(dpr, dpr); g.fillStyle = g.createPattern(t, 'repeat'); g.fillRect(0, 0, w / dpr, h / dpr); g.restore(); };
+    g.fillStyle = '#2b0f18'; g.beginPath(); g.moveTo(0, 0); for (let i = 0; i <= 14; i++) { const x = w * i / 14; g.lineTo(x, h * (.04 + .1 * Math.abs(Math.sin(i * 2.7)))); g.lineTo(x + w / 28, h * .03); } g.lineTo(w, 0); g.fill(); skin('rock', .55);
+    if (Art.tex.floor) { g.beginPath(); g.rect(0, fy, w, h - fy); skin('floor', .8); const q = g.createLinearGradient(0, fy, 0, fy + h * .16); q.addColorStop(0, '#1a0812e0'); q.addColorStop(1, '#3a102040'); g.fillStyle = q; g.fillRect(0, fy, w, h); } else { g.fillStyle = '#3a1720'; g.fillRect(0, fy, w, h); g.fillStyle = '#4d222b';
+    for (let r = 0; r < 7; r++) for (let q = -1; q < 13; q++) { const rh = h * .035 * (1 + r * .25), y = fy + h * .012 + r * rh * 1.05, bw = w / 11; g.fillRect(q * bw + (r % 2) * bw / 2, y, bw - 4 * dpr, rh - 4 * dpr); } }
+    for (const x of wide ? [.47, .96] : [.08, .92]) Art.torch(g, w * x, fy - ks * .5, ks * .3, now + x);
     if (Art.pics.kingfull) Art.unit(g, 'kingfull', kx, fy - ks * .12, ks * .62, { t: now, ow: .5 }); else Art.throne(g, kx, fy - ks * .2, ks * .98, now, 1, .45), Art.unit(g, 'king', kx, fy - ks * .1, ks * .72, { t: now, ow: .5 });
     const m = ['orc', 'slime', 'skeleton', 'goblin'], s = ks * .3;
     m.forEach((k, i) => { const p = [[-.62, .1], [-.38, .2], [.3, .2], [.5, .1]][i]; Art.unit(g, k, kx + ks * p[0] * (wide ? 1 : .88), fy + ks * p[1] - s * .3, s, { t: now + i, face: p[0] > 0 ? -1 : 1, ow: .7 }); });
@@ -452,7 +453,7 @@
     if (S.fx.length) effects(); if (!S) return;
     if ((tick += dt) > .15) { tick = 0; hud(); live(); drawMini(); } if ((slow += dt) > .5) { slow = 0; draw(); } scene();
   }
-  ready = true; new ResizeObserver(resize).observe(cv); icons($('app')); title(); Art.load(() => { html = ''; if (S) draw(true); icons(document.body); });
+  ready = true; new ResizeObserver(resize).observe(cv); icons($('app')); title(); Art.load(() => { html = ''; chunks.clear(); miniStale = true; if (S) draw(true); icons(document.body); });
   // 公開ページの更新時に進行を引き継ぐ
   const hot = window.claude?.hot; hot?.snapshot?.(() => { if (S) persist(); return { save: S ? (S.tut ? tutSave : saved) : null }; }); hot?.ready?.(d => { const s = d?.save && Sim.load(d.save); if (s && !S) enter(s); });
   requestAnimationFrame(frame);

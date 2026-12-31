@@ -216,9 +216,19 @@ const Art = (() => {
   // ---------- 魔物の絵(js/sprites.js) ----------
   // 読み込みが済むまではベクター描画を使う
   const PIC = {}, small = new Map();
-  function load(done) { if (typeof SPRITES === 'undefined') return done?.(); let n = Object.keys(SPRITES).length; for (const k in SPRITES) { const m = new Image(), [src, l, t, w, h] = SPRITES[k]; m.onload = m.onerror = () => { if (m.naturalWidth) PIC[k] = { m, l, t, w, h }; if (!--n) done?.(); }; m.src = 'data:image/webp;base64,' + src; } }
-  function shrink(k, px) { // 表示の大きさに合わせて縮めた絵を使い回す(縮小のざらつきと負荷を防ぐ)
-    const m = PIC[k].m, H = m.naturalHeight; if (px >= H * .8) return m; const q = Math.ceil(Math.log(Math.max(12, px)) / .16), key = k + q; let v = small.get(key); if (v) return v; if (small.size > 260) small.delete(small.keys().next().value);
+  const PROP = {}, TEX = {}, FOG = '#0f0c14', fogCv = typeof document === 'undefined' ? null : document.createElement('canvas'); // 設備の絵と地形の質感(js/scenery.js)
+  function load(done) {
+    const jobs = []; if (typeof SPRITES !== 'undefined') for (const k in SPRITES) jobs.push([PIC, k, SPRITES[k]]); if (typeof PROPS !== 'undefined') { for (const k in PROPS) jobs.push([PROP, k, PROPS[k]]); for (const k in TILES) jobs.push([TEX, k, [TILES[k]]]); }
+    let n = jobs.length; if (!n) return done?.();
+    for (const [to, k, [src, l, t, w, h]] of jobs) { const m = new Image(); m.onload = m.onerror = () => { if (m.naturalWidth) to[k] = w ? { m, l, t, w, h } : m; if (!--n) done?.(); }; m.src = 'data:image/webp;base64,' + src; }
+  }
+  function prop(k, x = 0, y = 0, sx = 1, sy = sx < 0 ? -sx : sx) { const s = PROP[k]; if (!s) return; c.save(); c.translate(x, y); c.scale(sx, sy); const T = c.getTransform(); c.drawImage(shrink(k, Math.hypot(T.c, T.d) * s.h, PROP), s.l, s.t, s.w, s.h); c.restore(); }
+  function fire(x, y, s, t) { // 揺らめく炎。2枚を重ねて明るさを変える
+    if (!PROP.fire) return flameShape(x, y, s, t);
+    c.save(); c.translate(x, y); c.transform(1, 0, Math.sin(t * 7) * .1, 1, 0, 0); prop('fire', 0, 0, s * .62, s * (.62 + Math.sin(t * 11) * .06)); c.globalCompositeOperation = 'lighter'; c.globalAlpha *= .4 + Math.sin(t * 13) * .15; c.transform(1, 0, Math.sin(t * 9 + 2) * .14, 1, 0, 0); prop('fire', 0, 0, -s * .5, s * (.55 + Math.sin(t * 8 + 1) * .08)); c.restore();
+  }
+  function shrink(k, px, from = PIC) { // 表示の大きさに合わせて縮めた絵を使い回す(縮小のざらつきと負荷を防ぐ)
+    const m = from[k].m, H = m.naturalHeight; if (px >= H * .8) return m; const q = Math.ceil(Math.log(Math.max(12, px)) / .16), key = k + ':' + q; let v = small.get(key); if (v) return v; if (small.size > 420) small.delete(small.keys().next().value);
     const h = Math.min(H, Math.round(Math.exp(q * .16))), w = Math.max(1, Math.round(m.naturalWidth * h / H)); v = document.createElement('canvas'); v.width = w; v.height = h; const g = v.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(m, 0, 0, w, h); small.set(key, v); return v;
   }
   function picture(k, q, atk) {
@@ -261,10 +271,29 @@ const Art = (() => {
     spring(p) { el(0, .12, .42, .3, '#9a8f8a'); el(0, .09, .33, .21, '#2f8f8a'); const q = (p.t * .7) % 1; c.globalAlpha *= 1 - q; el(0, .09, .3 * q, .19 * q, null, .02); c.globalAlpha = 1; box(-.05, -.24, .1, .32, .03, '#b9aea6'); el(0, -.26, .13, .06, '#9ff0d8'); },
     banner(p) { line(-.24, .4, -.24, -.44, '#8a5a34', .05); const w = Math.sin(p.t * 3) * .04; c.beginPath(); c.moveTo(-.22, -.4); c.quadraticCurveTo(.05, -.46 + w, .36, -.36 + w); c.lineTo(.22, -.14 + w); c.lineTo(.36, .1 + w); c.quadraticCurveTo(.05, .0 + w, -.22, .08); c.closePath(); fs('#a3182c'); el(.0, -.18, .08, .075, '#f1e6cf', .025); eyes(0, -.18, .032, .018); poly([-.07, -.22, -.13, -.32, -.03, -.25], '#f1e6cf', .02); poly([.07, -.22, .13, -.32, .03, -.25], '#f1e6cf', .02); },
   };
-  function obj(ctx, k, x, y, s, p = {}) { c = ctx; c.save(); c.translate(x, y); c.scale(s, s); if (p.off) c.globalAlpha = .45; OBJ[k]({ t: 0, ...p }); c.restore(); if (p.lv > 1) { c.save(); c.translate(x, y); c.scale(s, s); for (let i = 1; i < p.lv; i++) { const cx = .34 - (i - 1) * .2; poly([cx, -.46, cx + .1, -.36, cx, -.26, cx - .1, -.36], '#ffd24a', .03); } c.restore(); } }
+  // 絵のある設備。動く部分(炎・水晶・旗)だけを重ねて描く
+  const pulse = (x, y, r, col, a) => { c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha *= a; const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2); c.restore(); };
+  const PAINT = {
+    spike(p) { prop(p.hot ? 'spikehot' : 'spike'); },
+    chest(p) { prop('chest' + (p.lv || 1) + (p.empty ? 'e' : '')); },
+    swamp(p) { prop('swamp'); for (let i = 0; i < 3; i++) { const q = (p.t * .5 + i * .37) % 1, a = c.globalAlpha; c.globalAlpha = a * (1 - q * q); el([-.18, .16, .02][i], [.14, -.02, .28][i], .02 + q * .06, .02 + q * .05, '#c4e67880', .012); c.globalAlpha = a; } },
+    chain(p) { pulse(0, 0, .5, '#ff4a2a', p.hot ? .9 : .28 + Math.sin(p.t * 3) * .1); at(0, 0, p.t * .4, () => prop('chain')); if (p.hot) at(0, 0, -p.t, () => prop('chain', 0, 0, 1.12)); },
+    ward(p) { prop('ward'); if (!p.off) for (const y of [-.32, -.1, .1]) pulse(0, y, .16, '#ff7a3a', .55 + Math.sin(p.t * 3 + y * 6) * .3); },
+    flame(p) { prop('flame'); if (!p.off) fire(0, .16, p.hot ? 2 : .95, p.t); },
+    altar(p) { prop('altar'); prop('altar2', 0, -.12 + Math.sin(p.t * 2) * .03); },
+    spring(p) { prop('spring'); for (const o of [0, .5]) { const q = (p.t * .5 + o) % 1, a = c.globalAlpha; c.globalAlpha = a * (1 - q) * .8; c.strokeStyle = '#d8fff6'; c.lineWidth = .014; c.beginPath(); c.ellipse(0, .12, .3 * q, .18 * q, 0, 0, TAU); c.stroke(); c.globalAlpha = a; } },
+    banner(p) { prop('pole'); c.save(); c.translate(0, -.5); c.transform(1, 0, Math.sin(p.t * 2.4) * .09, 1 + Math.sin(p.t * 3.1) * .02, 0, 0); prop('cloth', 0, .5); c.restore(); },
+    candle(p) { prop('candle'); fire(0, -.22, .5, p.t); fire(-.24, .12, .3, p.t + 3); fire(.24, .12, .3, p.t + 5); },
+    ritual(p) { prop('ritual'); pulse(0, -.1, .4, '#c83af0', .4 + Math.sin(p.t * 3) * .15); prop('ritual2', 0, -.24 + Math.sin(p.t * 2) * .03); for (const x of [-.34, .34]) fire(x, -.08, .36, p.t + x * 9); },
+    abyssorb(p) { prop('abyssorb'); pulse(0, -.12, .42, '#a04aff', .35 + Math.sin(p.t * 2) * .2); },
+    den(p) { prop('den', 0, 0, 1.12); if (p.own) prop('denflag', 0, -.1); else for (const s of [-1, 1]) { pulse(s * .09, .1, .1, '#ff8a2a', .9); el(s * .09, .1, .026, .02, '#ffd98a', 0); } },
+    cache(p) { prop('chest3'); for (const [x, y] of [[-.3, -.36], [.32, -.28], [.05, -.46]]) pulse(x, y, .14 + Math.sin(p.t * 4 + x * 9) * .05, '#fff0a8', .9); },
+  };
+  function obj(ctx, k, x, y, s, p = {}) { c = ctx; c.save(); c.translate(x, y); c.scale(s, s); if (p.off) c.globalAlpha = .45; const q = { t: 0, ...p }; if (!PROP.spike) OBJ[k](q); else if (PAINT[k]) PAINT[k](q); else prop(k); c.restore(); if (p.lv > 1) { c.save(); c.translate(x, y); c.scale(s, s); for (let i = 1; i < p.lv; i++) { const cx = .34 - (i - 1) * .2; poly([cx, -.46, cx + .1, -.36, cx, -.26, cx - .1, -.36], '#ffd24a', .03); } c.restore(); } }
 
   function throne(ctx, x, y, s, t, hp, line_ = 1) {
     c = ctx; ow = line_; c.save(); c.translate(x, y); c.scale(s, s);
+    if (PROP.throne) { const g = 1 + Math.sin(t * (hp < .4 ? 9 : 3)) * .08; prop('throne'); pulse(0, -.12, .5 * g, '#ff4a2a', .3 + (1 - hp) * .3); prop('core', 0, -.12, g); if (hp < .6) line(-.02, -.28, .06, -.12, INK, .005); if (hp < .3) line(.06, -.12, -.04, .04, INK, .005); c.restore(); ow = 1; return; }
     el(0, .42, .62, .14, '#0006', 0);
     poly([-.42, .42, -.48, -.5, -.3, -.36, -.2, -.86, 0, -.62, .2, -.86, .3, -.36, .48, -.5, .42, .42], '#4a2a35');
     poly([-.28, .22, -.28, -.3, 0, -.46, .28, -.3, .28, .22], '#a3182c'); box(-.36, .14, .72, .24, .05, '#6b3b48');
@@ -272,73 +301,68 @@ const Art = (() => {
     if (hp < .6) line(-.02, -.28, .06, -.12, INK, .005); if (hp < .3) line(.06, -.12, -.04, .04, INK, .005);
     c.restore(); ow = 1;
   }
-  function torch(ctx, x, y, s, t) { c = ctx; c.save(); c.translate(x, y); c.scale(s, s); line(0, .2, 0, .02, '#6b3b22', .06); flameShape(0, .04, .85, t); c.restore(); }
+  function torch(ctx, x, y, s, t) { c = ctx; c.save(); c.translate(x, y); c.scale(s, s); if (PROP.sconce) { prop('sconce', 0, .08); fire(0, .1, 1, t); } else { line(0, .2, 0, .02, '#6b3b22', .06); flameShape(0, .04, .85, t); } c.restore(); }
 
   // ---------- 地形(変更時だけ描き直す) ----------
   const hash = (x, y, n = 0) => { let h = x * 374761393 + y * 668265263 + n * 1442695041 | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
   const RK = t => t === 0 || t === 2 || t === 3 || t === 4 || t === 5 || t === 8;
   const isTorch = (S, x, y) => { const { at: A } = Sim, i = A(x, y); return y > 3 && S.seen[i] && S.tiles[i] === 1 && RK(S.tiles[A(x, y - 1)]) && (x * 3 + y * 5) % 7 === 0; };
-  // (X0,Y0) から n×n マスを描く。未踏の地は霧。
+  // (X0,Y0) から n×n マスを描く。未踏の地は霧。質感は SCENE の画像(8マスごとに繰り返す)
   function terrain(ctx, S, s, X0, Y0, n0) {
     c = ctx; ow = 1; const { W, H, at: A } = Sim, tiles = S.tiles, sn = (x, y) => Sim.inb(x, y) && S.seen[A(x, y)], fl = (x, y) => Sim.inb(x, y) && !RK(tiles[A(x, y)]);
-    const X1 = Math.min(W, X0 + n0), Y1 = Math.min(H, Y0 + n0);
-    c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#170c11'; c.fillRect(0, 0, n0 * s, n0 * s);
+    const X1 = Math.min(W, X0 + n0), Y1 = Math.min(H, Y0 + n0), FLAT = { floor: '#5c565c', rock: '#2f2c37', face: '#5a5460', wall: '#6d6874', water: '#1f5a66', lava: '#a5371c' };
+    const tile = (k, x, y, m, h = 1, dy = 0) => { const t = TEX[k]; if (t) c.drawImage(t, (x % m) * 64, h < 1 ? 0 : (y % m) * 64, 64, h < 1 ? t.naturalHeight : 64, x, y + dy, 1.01, h + .01); else { c.fillStyle = FLAT[k]; c.fillRect(x, y + dy, 1.02, h + .02); } };
+    const fade = (x, y, w, h, x1, y1, a) => { const g = c.createLinearGradient(x1 < 0 ? x + w : x, y1 < 0 ? y + h : y, x1 > 0 ? x + w : x, y1 > 0 ? y + h : y); g.addColorStop(0, `rgba(8,5,12,${a})`); g.addColorStop(1, 'rgba(8,5,12,0)'); c.fillStyle = g; c.fillRect(x, y, w, h); };
+    c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = FOG; c.fillRect(0, 0, n0 * s, n0 * s); c.imageSmoothingQuality = 'high';
     c.save(); c.scale(s, s); c.translate(-X0, -Y0);
-    for (let y = Math.max(0, Y0 - 1); y < Y1; y++) for (let x = Math.max(0, X0 - 1); x < X1; x++) {
-      const t = tiles[A(x, y)], v = hash(x, y); if (!sn(x, y)) continue;
-      if (t === 6 || t === 7) { const w = t === 6; c.fillStyle = w ? '#1f5a66' : '#b5371c'; c.fillRect(x, y, 1.02, 1.02); for (let i = 0; i < 2; i++) el(x + .25 + hash(x, y, i) * .5, y + .25 + i * .45, .2, .05, w ? '#3f8f98' : '#ffa23d', 0); if (RK(tiles[A(x, y - 1)])) { c.fillStyle = '#12080c88'; c.fillRect(x, y, 1, .22); } continue; }
-      if (t === 1) {
-        c.fillStyle = '#6a5250'; c.fillRect(x, y, 1.02, 1.02);
-        // 石畳
-        const off = y % 2 ? .5 : 0;
-        for (let r = 0; r < 2; r++) for (let q = 0; q < 2; q++) { const n = hash(x * 2 + q, y * 2 + r, 3); c.fillStyle = `hsl(${6 + n * 14} ${13 + n * 6}% ${37 + n * 9}%)`; const px = x + q * .5 + .02, py = y + r * .5 + .02; box(px, py, .46, .46, .06, c.fillStyle, 0); }
-        if (v > .86) { c.strokeStyle = '#4c383a'; c.lineWidth = .03; c.beginPath(); c.moveTo(x + .2, y + .3 + off * .2); c.lineTo(x + .45, y + .5); c.lineTo(x + .4, y + .75); c.stroke(); }
-        if (!fl(x, y - 1)) { const g = c.createLinearGradient(0, y, 0, y + .4); g.addColorStop(0, '#12080ccc'); g.addColorStop(1, '#12080c00'); c.fillStyle = g; c.fillRect(x, y, 1, .4); }
-        if (!fl(x - 1, y)) { c.fillStyle = '#12080c55'; c.fillRect(x, y, .12, 1); }
-      } else {
-        const bed = t === 2; c.fillStyle = bed ? '#24161b' : v > .5 ? '#3a2126' : '#3e2429'; c.fillRect(x, y, 1.02, 1.02);
-        for (let i = 0; i < 3; i++) { const a = hash(x, y, i + 5), b = hash(x, y, i + 9); el(x + .15 + a * .7, y + .15 + b * .7, .06 + a * .08, .04 + b * .05, bed ? '#1b1014' : a > .5 ? '#4b2d31' : '#311b20', 0); }
-        if (t === 8) { c.fillStyle = '#6d5a5c'; c.fillRect(x, y, 1.02, 1.02); for (let r = 0; r < 3; r++) for (let q = 0; q < 2; q++) box(x + q * .5 + .03, y + r * .33 + .03, .44, .27, .04, r % 2 ? '#8f7c7c' : '#7f6c6e', 0); continue; }
-        if (bed && x && y > 2 && x < W - 1 && y < H - 1) { poly([x + .12, y + .75, x + .3, y + .2, x + .62, y + .14, x + .88, y + .5, x + .8, y + .86], '#514349', .04); poly([x + .3, y + .2, x + .62, y + .14, x + .55, y + .45], '#6b5b60', 0); }
-        if (fl(x, y + 1)) { // 手前に見える壁面
-          c.fillStyle = '#7d4a41'; c.fillRect(x, y + .42, 1.02, .6);
-          for (let r = 0; r < 2; r++) for (let q = -1; q < 3; q++) { const px = x + q * .5 + (r ? .25 : 0) + .02, x0 = Math.max(x, px), x1 = Math.min(x + 1, px + .46); if (x1 > x0) { const n = hash(x * 3 + q, y, r); c.fillStyle = `hsl(${8 + n * 8} 32% ${36 + n * 9}%)`; c.fillRect(x0, y + .45 + r * .28, x1 - x0, .25); } }
-          c.fillStyle = '#a86a58'; c.fillRect(x, y + .38, 1.02, .07);
-        }
-        if (t === 3) for (let i = 0; i < 5; i++) { const px = x + .2 + hash(x, y, i + 20) * .6, py = y + .18 + hash(x, y, i + 30) * .5; poly([px, py - .09, px + .1, py, px + .02, py + .09, px - .09, py + .02], i % 2 ? '#ffd24a' : '#d99a2c', .025); }
-        if (t === 5) for (const [dx, dy, r] of [[.32, .4, .17], [.66, .34, .2], [.52, .66, .15]]) { poly([x + dx - r, y + dy - r * .3, x + dx - r * .5, y + dy - r, x + dx + r * .5, y + dy - r, x + dx + r, y + dy - r * .3, x + dx, y + dy + r], '#d83a6a', .03); poly([x + dx - r * .5, y + dy - r, x + dx + r * .3, y + dy - r, x + dx, y + dy - r * .3], '#ffc0d4', 0); }
-        if (t === 4) for (const [dx, dy, r] of [[.35, .5, .2], [.6, .42, .26], [.74, .6, .14]]) { poly([x + dx, y + dy - r, x + dx + r * .45, y + dy, x + dx, y + dy + r * .5, x + dx - r * .45, y + dy], '#3f9fc0', .03); poly([x + dx, y + dy - r, x + dx + r * .1, y + dy, x + dx - r * .45, y + dy], '#9fe2ee', 0); }
-      }
-    }
-    // 通路の輪郭
-    c.strokeStyle = INK; c.lineWidth = .06; c.lineCap = 'round'; c.beginPath();
-    for (let y = Math.max(0, Y0 - 1); y < Y1 + 1; y++) for (let x = Math.max(0, X0 - 1); x < X1 + 1; x++) if (sn(x, y) && fl(x, y)) {
-      if (!fl(x - 1, y)) { c.moveTo(x, y); c.lineTo(x, y + 1); } if (!fl(x + 1, y)) { c.moveTo(x + 1, y); c.lineTo(x + 1, y + 1); }
-      if (!fl(x, y - 1)) { c.moveTo(x, y); c.lineTo(x + 1, y); } if (!fl(x, y + 1)) { c.moveTo(x, y + 1); c.lineTo(x + 1, y + 1); }
-    }
-    c.stroke();
+    const each = f => { for (let y = Math.max(0, Y0 - 1); y < Math.min(H, Y1 + 1); y++) for (let x = Math.max(0, X0 - 1); x < Math.min(W, X1 + 1); x++) if (sn(x, y)) f(x, y, tiles[A(x, y)]); };
+    each((x, y, t) => {
+      if (t === 6 || t === 7) { tile(t === 6 ? 'water' : 'lava', x, y, 4); return; }
+      if (t === 1) { tile('floor', x, y, 8); return; }
+      if (t === 8) tile('wall', x, y, 4); else tile('rock', x, y, 8);
+      if (t === 2 && x && y > 2 && x < W - 1 && y < H - 1) prop('bed', x + .5, y + (fl(x, y + 1) ? .22 : .5), hash(x, y) > .5 ? -1 : 1);
+      if (fl(x, y + 1)) { tile('face', x, y, 8, .62, .4); fade(x, y + .4, 1.01, .16, 0, 1, .45); }
+      if (t > 2 && t < 6) prop(['gold', 'mana', 'gem'][t - 3] + (hash(x, y) > .5 ? 1 : 0), x + .5, y + .5, hash(x, y, 2) > .5 ? -1 : 1);
+    });
+    // 岩ぎわの影と、欠けた縁
+    const rim = (x, y, a, q) => { if (!TEX.edge) return; c.save(); c.translate(x, y); c.rotate(a); c.drawImage(TEX.edge, (q % 8) * 64, 0, 64, 28, -.5, 0, 1.01, .32); c.restore(); };
+    each((x, y, t) => {
+      if (!fl(x, y)) return; const d = t === 1 ? .62 : .5, L = !fl(x - 1, y), R = !fl(x + 1, y), U = !fl(x, y - 1), B = !fl(x, y + 1);
+      if (U) fade(x, y, 1.01, .5, 0, 1, d + .15); if (L) fade(x, y, .42, 1.01, 1, 0, d); if (R) fade(x + .58, y, .43, 1.01, -1, 0, d - .1); if (B) fade(x, y + .66, 1.01, .35, 0, -1, d - .15);
+    });
+    each((x, y) => { if (!fl(x, y)) return; if (!fl(x - 1, y)) rim(x - .12, y + .5, -Math.PI / 2, y); if (!fl(x + 1, y)) rim(x + 1.12, y + .5, Math.PI / 2, y + 3); if (!fl(x, y + 1)) rim(x + .5, y + 1.12, Math.PI, x + 5); if (!fl(x, y - 1)) rim(x + .5, y - .68, 0, x); });
+    each((x, y, t) => { // 水辺と溶岩のふち
+      if (t !== 6 && t !== 7) return; const q = (a, b) => Sim.inb(x + a, y + b) && tiles[A(x + a, y + b)] === 1;
+      if (q(0, -1)) { fade(x, y, 1.01, .4, 0, 1, .6); rim(x + .5, y - .12, 0, x); } if (q(0, 1)) rim(x + .5, y + 1.12, Math.PI, x + 5); if (q(-1, 0)) rim(x - .12, y + .5, -Math.PI / 2, y); if (q(1, 0)) rim(x + 1.12, y + .5, Math.PI / 2, y + 3);
+    });
     // 玉座の絨毯と入口の階段
     const [tx, ty] = DATA.THRONE;
-    c.fillStyle = '#8c1a2b'; c.fillRect(tx + .15, ty - 1.4, .7, 2); c.fillStyle = '#d9a441'; c.fillRect(tx + .15, ty - 1.4, .05, 2); c.fillRect(tx + .8, ty - 1.4, .05, 2);
-    for (const e of S.ents) if (e.known) for (let i = 0; i < 6; i++) { c.fillStyle = ['#fff3cf', '#f0dcb4', '#dcc29a', '#bf9f82', '#a58474', '#8a6c64'][i]; c.fillRect(e.x - .94, i * .33, 2.88, .31); }
+    if (TEX.carpet) c.drawImage(TEX.carpet, tx + .1, ty - 1.5, .8, 2.2); else { c.fillStyle = '#8c1a2b'; c.fillRect(tx + .15, ty - 1.4, .7, 2); }
+    for (const e of S.ents) if (e.known) for (let i = 0; i < 6; i++) { const y = i * .33, l = 1 - i * .13; if (TEX.wall) c.drawImage(TEX.wall, 0, i * 32, 184, 21, e.x - .94, y, 2.88, .33); c.fillStyle = `rgba(255,236,196,${.5 * l})`; c.fillRect(e.x - .94, y, 2.88, .2); fade(e.x - .94, y + .2, 2.88, .13, 0, -1, .75); }
     // 灯り
     c.globalCompositeOperation = 'lighter';
-    const glow = (x, y, r, col) => { const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, col); g.addColorStop(1, '#0000'); c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2); };
+    const glow = (x, y, r, col) => { const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2); };
     for (let y = Math.max(1, Y0 - 3); y < Math.min(H, Y1 + 3); y++) for (let x = Math.max(1, X0 - 3); x < Math.min(W - 1, X1 + 3); x++) {
-      const t = tiles[A(x, y)]; if (isTorch(S, x, y)) glow(x + .5, y - .1, 2.4, 'rgba(255,130,50,.26)');
-      if (sn(x, y)) { if (t === 4) glow(x + .5, y + .5, 1, 'rgba(70,170,200,.22)'); if (t === 5) glow(x + .5, y + .5, 1, 'rgba(230,60,110,.2)'); if (t === 7 && (x + y) % 2) glow(x + .5, y + .5, 2, 'rgba(255,90,30,.16)'); }
+      const t = tiles[A(x, y)]; if (isTorch(S, x, y)) glow(x + .5, y - .1, 2.6, 'rgba(255,130,50,.34)');
+      if (sn(x, y)) { if (t === 4) glow(x + .5, y + .5, 1, 'rgba(70,170,200,.22)'); if (t === 5) glow(x + .5, y + .5, 1, 'rgba(230,60,110,.2)'); if (t === 7 && (x + y) % 2) glow(x + .5, y + .5, 2, 'rgba(255,90,30,.12)'); }
     }
-    glow(tx + .5, ty + .3, 3.4, 'rgba(255,60,40,.3)'); for (const e of S.ents) if (e.known) glow(e.x + .5, 1, 4.5, 'rgba(255,225,160,.34)');
-    // 霧のふち
-    c.globalCompositeOperation = 'source-over';
-    for (let y = Y0; y < Y1; y++) for (let x = X0; x < X1; x++) { if (!sn(x, y)) { c.fillStyle = '#170c11'; c.fillRect(x, y, 1.02, 1.02); } else if (![-1, 0, 1].every(b => [-1, 0, 1].every(a => !Sim.inb(x + a, y + b) || sn(x + a, y + b)))) { c.fillStyle = '#170c118c'; c.fillRect(x, y, 1.02, 1.02); } }
-    c.restore();
+    glow(tx + .5, ty + .3, 3.4, 'rgba(255,60,40,.3)'); for (const e of S.ents) if (e.known) glow(e.x + .5, 1, 4.5, 'rgba(255,225,160,.3)');
+    // 霧。マスごとの濃さを小さな画像に描き、引き伸ばして縁をぼかす
+    c.globalCompositeOperation = 'source-over'; const F = fogCv.getContext('2d'), n = n0 + 2; fogCv.width = fogCv.height = n; F.fillStyle = FOG;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (!sn(X0 - 1 + x, Y0 - 1 + y)) F.fillRect(x, y, 1, 1);
+    c.imageSmoothingEnabled = true; for (let i = 0; i < 3; i++) c.drawImage(fogCv, X0 - 1, Y0 - 1, n, n); c.restore();
   }
   // 入口の門。閉じると落とし格子が下りる
   function gate(ctx, x, y, e, frac) {
     c = ctx; c.save(); c.translate(x, y);
-    if (e.closed) { for (let i = -7; i <= 7; i++) if (Math.abs(i) < 3 || e.w === 3 || (e.w === 2 && i > 0)) line(i * .2, -.5, i * .2, .42, frac < .35 ? '#a8604a' : '#7b838a', .05); for (const q of [-.25, .15]) line(e.w === 3 ? -1.45 : -.45, q, e.w === 1 ? .45 : 1.45, q, '#5d656c', .05); }
-    for (const s of [-1.55, 1.55]) box(s - .17, -.75, .34, 1.25, .05, '#8a5648'); box(-1.75, -1, 3.5, .34, .06, '#a86a58'); c.translate(0, -.86); c.scale(.8, .8); el(0, 0, .2, .18, '#f1e6cf'); eyes(0, .01, .08, .05); c.restore();
+    if (PROP.bars) {
+      if (e.closed) { c.globalAlpha = frac < .35 ? .6 : 1; for (let i = -1; i <= 1; i++) if (!i || e.w === 3 || (e.w === 2 && i > 0)) prop('bars', i, 0); c.globalAlpha = 1; }
+      for (const s of [-1, 1]) prop('pillar', s * 1.58, 0, s); prop('lintel', 0, -.86);
+    } else {
+      if (e.closed) for (let i = -7; i <= 7; i++) if (Math.abs(i) < 3 || e.w === 3 || (e.w === 2 && i > 0)) line(i * .2, -.5, i * .2, .42, '#7b838a', .05);
+      for (const s of [-1.55, 1.55]) box(s - .17, -.75, .34, 1.25, .05, '#625d6a'); box(-1.75, -1, 3.5, .34, .06, '#7d7884');
+    }
+    c.restore();
   }
   const isUnit = k => k === 'king' || k === 'imp' || !!HERO[k] || !!KIN[k];
   function icon(cv, k, px) {
@@ -365,5 +389,5 @@ const Art = (() => {
     if (k === 'heal') { c.beginPath(); c.moveTo(0, .34); c.bezierCurveTo(-.55, -.02, -.28, -.42, 0, -.16); c.bezierCurveTo(.28, -.42, .55, -.02, 0, .34); fs('#b52a4a'); line(0, -.08, 0, .16, '#fff', .05); line(-.12, .04, .12, .04, '#fff', .05); }
     c.restore();
   }
-  return { load, pics: PIC, unit, obj, throne, torch, terrain, isTorch, gate, icon, isUnit, flame(ctx, x, y, s, t) { c = ctx; c.save(); c.translate(x, y); c.scale(s, s); flameShape(0, 0, 1, t); c.restore(); } };
+  return { load, pics: PIC, props: PROP, tex: TEX, unit, obj, throne, torch, terrain, isTorch, gate, icon, isUnit, flame(ctx, x, y, s, t) { c = ctx; c.save(); c.translate(x, y); c.scale(s, s); flameShape(0, 0, 1, t); c.restore(); } };
 })();
