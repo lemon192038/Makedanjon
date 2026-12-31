@@ -209,7 +209,7 @@ DATA.FUSE = [
   ['slime', 'skeleton', 'gelbone', { name: '骸スライム', cost: 440, cap: 1, hp: 420, atk: 24, def: 6, rate: 1, range: 1.15, spd: 1.4, ag: 4, revive: .8, regen: .01, desc: '骨を取り込んだ粘液。倒れても蘇る。' }],
   ['slime', 'warlock', 'starslime', { name: '星喰いスライム', cost: 480, cap: 1, hp: 380, atk: 40, def: 4, rate: 1.3, range: 3.4, spd: 1.3, ag: 5, aoe: 1.2, slow: 1.5, shot: 'dark', desc: '星の魔法を操る、夜空色の粘液。' }],
   ['spider', 'warlock', 'webwitch', { name: '呪糸の魔女', cost: 520, cap: 1, hp: 260, atk: 46, def: 4, rate: 1.2, range: 4.2, spd: 1.7, ag: 6, aoe: 1.1, slow: 2, stun: [.2, 1], shot: 'web', desc: '呪いの糸を遠くまで張り巡らせる。' }],
-  ['wolf', 'bat', 'chimera', { name: 'キマイラ', cost: 760, cap: 2, hp: 640, atk: 62, def: 8, rate: .8, range: 1.15, spd: 3, ag: 8, aoe: 1, leech: .15, dot: [10, 3], desc: '翼と二つの頭を持つ合成獣。' }],
+  ['wolf', 'bat', 'chimera', { name: 'キマイラ', cost: 760, cap: 2, hp: 640, atk: 62, def: 8, rate: .8, range: 1.15, spd: 3, ag: 8, aoe: 1, leech: .15, dot: [10, 3], desc: '翼といくつもの頭を持つ合成獣。' }],
   ['orc', 'minotaur', 'ogre', { name: '鬼神', cost: 900, cap: 2, hp: 980, atk: 86, def: 14, rate: 1.2, range: 1.3, spd: 1.8, ag: 5, aoe: 1.1, stun: [.2, 1], desc: '二本角の荒ぶる鬼。拳ひとつで隊列を崩す。' }],
   ['bat', 'dragon', 'nightwing', { name: '夜翼竜', cost: 1050, cap: 3, hp: 860, atk: 82, def: 9, rate: 1.4, range: 2.8, spd: 3, ag: 8, aoe: 1.2, leech: .2, shot: 'dark', desc: '夜空を裂く、血を好む竜。' }],
   ['skeleton', 'dragon', 'bonedragon', { name: 'ドラゴンゾンビ', cost: 1250, cap: 4, hp: 1250, atk: 98, def: 13, rate: 1.7, range: 3.2, spd: 1.1, ag: 5, aoe: 1.5, revive: .5, dot: [14, 4], shot: 'dark', desc: '死してなお腐敗の息を吐く竜。' }],
