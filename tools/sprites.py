@@ -120,12 +120,6 @@ chestG = [(118, 246), (150, 236), (208, 226), (214, 262), (206, 290), (150, 290)
 rib = [(130, 196), (165, 184), (206, 194), (200, 236), (180, 250), (148, 246)]
 def build():
     o = {}; b = B
-    # ゴブリン
-    o['goblin'] = b['goblin']; i = gob('#7d8f3a', '#7a3b2c'); o['highgoblin'] = over(i, plate(i, chestG, '#8a6238'), helm(146, 186, 31, '#96704a'))
-    i = gob('#7fa27a', '#3d4f9c', gsk); hat = over(paint([(96, 192), (146, 176), (200, 184), (192, 200), (146, 194), (104, 204)], '#34458c', .3), paint([(112, 188), (128, 150), (170, 96), (190, 108), (172, 130), (182, 186), (146, 178)], '#3f53a8', .6), paint([(113, 188), (146, 176), (182, 184), (181, 175), (146, 167), (115, 180)], GD, 0, 1.4)); o['goblinmage'] = over(staff('#ff7a2a', 78, 292, .95), i, hat)
-    i = gob('#5f7f38', '#6b2432', gsk); o['goblingeneral'] = over(cape(140, 226, 222, '#8c1a2a'), sword(78, 292, 1.05), i, plate(i, chestG, ST), pauldron(208, 236, 26, ST), helm(146, 186, 32, ST, '#c4202c'))
-    i = gob('#74903a', BL, gsk); o['goblinking'] = over(cape(134, 222, 226, '#7c1a2a', fur='#e2d8c6', w=1.15), axe(78, 292, .82), i, pauldron(206, 238, 22, GD), crown(147, 178, 27, rot=-6))
-    i = gob('#4b6e5a', '#2b1a34', gsk, .95); o['goblinlord'] = glow(over(cape(130, 220, 230, '#3a1a52', fur='#8f7aa8', w=1.3), sword(78, 292, 1.25, 0, '#c46af0'), eyes(i, [(131, 206), (153, 207)], '#ff4a2a', 3.4), plate(i, chestG, DK), pauldron(208, 234, 30, DK, '#b9a7c9'), crown(147, 178, 29, '#c9743a', '#c46af0', -6, 1.25)), '#8a3ad0', 9, .55)
     # スライム
     s = b['slime']; top = [(96, 262), (130, 240), (172, 240), (212, 262)]
     o['slime'] = s; o['poisonslime'] = over(tint(s, '#8a3fb0', .95, bright=.95), *[over(dot(x, y, r, '#b8f04a', 1.5, 200), dot(x - r * .3, y - r * .3, r * .3, '#ffffff', 1, 180)) for x, y, r in ((190, 300, 10), (76, 340, 7), (210, 348, 8), (124, 275, 6), (168, 345, 5), (244, 362, 5))])
@@ -148,11 +142,6 @@ def build():
     # 吸血鬼
     o['bat'] = b['bat']; o['bigbat'] = tint(b['bat'], '#7a5a44', .85, bright=1.25); i = tint(b['bat'], '#4a4a9c', .85, bright=1.15); o['eyebat'] = over(i, dot(147, 194, 27, '#15101c', 1.5), dot(147, 194, 24, '#ece4dc', 1), dot(155, 200, 18, '#9a8088', 6, 90), dot(144, 195, 13, '#c4202c', 1), dot(144, 195, 8, '#ff7a4a', 2, 160), dot(144, 195, 5, '#120a10', .8, 255, 10), dot(139, 189, 3.5, '#ffffff', .8))
     vamp = lambda r, h, sk='#e6d2cf': over(robe(r, wsk), face(h, sk)); o['vampire'] = vamp('#6b1a2c', '#e4e0ea'); o['vampirelord'] = over(wings('#7c1a28', 158, 190, 1.0), sword(88, 236, 1, 0, '#e0303a'), vamp('#8c1626', '#2a1a22'), paint([(118, 196), (142, 210), (172, 192), (178, 204), (144, 224), (112, 206)], GD, .2)); o['trueancestor'] = glow(over(wings('#4a1a5c', 158, 180, 1.22), vamp('#3a1030', '#f0d88a', '#f0e2de'), paint([(114, 196), (142, 212), (176, 192), (184, 206), (144, 228), (106, 208)], '#d8c8b0', .2), crown(150, 112, 25, '#c42a38', '#ffffff', tall=1.25)), '#e0203a', 10, .6)
-    # オーク
-    o['orc'] = b['orc']; i = orc('#8a7a3a', '#5a2f1c'); o['highorc'] = over(i, clip(soft([(112, 146), (150, 150), (150, 156), (112, 153)], '#c4202c', 1, 200), i), pauldron(212, 176, 24, '#7a5a3c', '#e2d8c6'), helm(131, 134, 29, '#7d7466'))
-    i = orc('#5f8a7c', '#8a6434', osk); feather = over(*[move(paint([(x - 5, y), (x - 8, y - 26), (x, y - 46), (x + 8, y - 26), (x + 5, y)], c, .3), rot=r, at=(x, y)) for x, y, r, c in ((118, 124, 24, '#c4502a'), (140, 116, -2, '#e8dcc0'), (160, 122, -26, '#c4502a'))]); o['orcshaman'] = over(staff('#5af0a0', 66, 228, 1.1), feather, eyes(i, [(120, 146), (139, 147)], '#7affb0', 2.6), *[paint([(x - 4, y), (x, y + 16), (x + 4, y)], '#ece2cc', .2, 1.4) for x, y in ((130, 196), (146, 202), (162, 202), (178, 197))])
-    i = orc('#5f7f3c', '#5a2430'); o['orcgeneral'] = over(cape(126, 172, 226, '#7c1a2a'), i, plate(i, chestO, '#7a838e'), pauldron(214, 178, 30, '#7a838e'), helm(131, 134, 31, '#7a838e', '#c4202c'))
-    i = orc('#4f7a4a', BL, osk); o['orcking'] = over(cape(122, 168, 230, '#8c1a2a', w=1.15, fur='#e2d8c6'), axe(66, 230, 1.05), i, pauldron(214, 180, 27, GD), crown(132, 122, 29, rot=-5)); i = orc('#8a4438', '#241a24', osk); o['orclord'] = glow(over(cape(118, 164, 234, '#2a1420', w=1.3, fur='#8f8a90'), sword(66, 230, 1.45, 0, '#ff8a2a'), eyes(i, [(120, 146), (139, 147)], '#ffc24a', 3), plate(i, chestO, DK), pauldron(216, 176, 34, DK, '#c98a5a'), crown(132, 122, 31, '#c4502a', '#ffd24a', -5, 1.3)), '#ff5a2a', 9, .55)
     # 魔術師
     trim = lambda c: clip(over(soft([(112, 230), (192, 226), (192, 235), (112, 240)], c, 1, 220), soft([(116, 186), (142, 206), (176, 182), (178, 190), (143, 215), (113, 194)], c, 1, 220), soft([(85, 372), (150, 384), (262, 372), (262, 382), (150, 395), (85, 383)], c, 1.2, 220)), b['warlock'])
     o['warlock'] = b['warlock']; i = robe('#b83a1c', wsk, 1.15); o['pyromancer'] = over(staff('#ff6a1a', 88, 236), flames([(60, 112)], .8), eyes(i, [(135, 147), (150, 146)], '#ffc24a', 3), trim('#e0a92e')); o['icewitch'] = over(staff('#8ae8ff', 88, 236), ice([(44, 112, -8), (60, 104, 0), (76, 112, 8)], .7), over(robe('#4a9ac8', wsk, 1.2), face('#e4f4ff', '#f0e2e4', '#2a8ac8', False)))
@@ -170,6 +159,7 @@ def build():
     # 合体種
     r = over(gob(None, '#7a3b2c'), helm(146, 186, 31, '#96704a')); r = cut(r, [(0, 100), (300, 100), (300, 300), (222, 322), (190, 340), (120, 335), (90, 345), (0, 345)], True, 2); o['gobrider'] = over(move(r, 18, -140, .86, 0, (150, 300)), b['wolf'], paint([(118, 172), (170, 164), (208, 196), (196, 212), (160, 196), (126, 194)], '#7a3b2c', .4), move(cut(gob(None, '#7a3b2c'), [(105, 285), (225, 285), (225, 330), (185, 345), (120, 335)], True, 2), 14, -138, .86, 0, (150, 300)))
     sk = move(eyes(SKULL, [(143, 157), (160, 156)], '#5aff9a', 3), 4, 158, 1.75, -8, (150, 153)); i = tint(s, '#4fa88c', .9, bright=1.1); body = i.copy(); body.putalpha(i.getchannel('A').point(lambda v: int(v * .62))); o['gelbone'] = over(tone(i, .6), clip(sk, i), body); i = tint(s, '#26266e', .95, bright=.95); o['starslime'] = glow(over(i, *[star(*q) for q in ((190, 290, 12), (72, 344, 8), (216, 340, 9), (120, 272, 8), (168, 355, 7), (240, 364, 6), (172, 262, 6))]), '#7a7aff', 10, .7)
+    hat = over(paint([(96, 192), (146, 176), (200, 184), (192, 200), (146, 194), (104, 204)], '#34458c', .3), paint([(112, 188), (128, 150), (170, 96), (190, 108), (172, 130), (182, 186), (146, 178)], '#3f53a8', .6), paint([(113, 188), (146, 176), (182, 184), (181, 175), (146, 167), (115, 180)], GD, 0, 1.4))
     w = over(robe('#2f6a52', wsk, 1.05), face('#d8d4dc', '#d8d8c4', '#6aff9a', False), move(tint(hat, '#26362e', .95, bright=1.1), 0, -56, 1.15, 0, (146, 190))); o['webwitch'] = over(spid('#3a4a3c', '#6af09a', 1.1), torso(w, 148, 268, .86), torso(staff('#eef0f4', 88, 236, .9), 148, 268, .86))
     i = eyes(wolf('#c4843a', 1.15), [(64, 241)], '#ff3a2a', 3.8); o['chimera'] = over(move(wings('#8c3038', 178, 190, .9), 10, 10), heads(i)); i = orc('#b8382a', '#c99a3a', osk, 1.1); o['ogre'] = glow(over(move(HORNS, -16, 14, .72, -4, (146, 112)), over(paint([(54, 236), (30, 110), (48, 86), (72, 100), (78, 232)], '#5a4434', .5), *[paint([(x - 6, y), (x + d, y - 3), (x - 2, y + 9)], '#c9ced4', .2, 1.4, False) for x, y, d in ((34, 128, -16), (36, 160, -16), (72, 128, 16), (74, 160, 16), (44, 98, -12))]), eyes(i, [(120, 146), (139, 147)], '#ffd24a', 3.2)), '#ff4a2a', 8, .5)
     i = cut(drag('#4a2f7c', '#c4a8d8', None, .95), [(166, 118), (330, 118), (330, 318), (252, 300), (206, 266), (172, 262), (186, 226)], False); o['nightwing'] = over(move(wings('#8c2a58', 170, 190, 1.05), 22, 30), eyes(i, [(66, 196)], '#ff4a5a', 3.4)); i = drag('#c4baa0', '#4a4438', '#5a6a4c', 1.1); o['bonedragon'] = glow(over(torn(second('#4a5a40')), eyes(torn(i), [(66, 196)], '#6aff9a', 4.2), spikes('#d8d0b8')), '#4ad878', 9, .5)
@@ -235,17 +225,23 @@ def king(): # 本来の比率(題字用)と、遠目にも頭と胸が見える�
     g = np.stack([gaussian_filter(n[..., c], (.8, .9)) for c in range(4)], -1); Y, X = np.meshgrid(ys, xs, indexing='ij'); o = np.stack([map_coordinates(g[..., c], [Y, X], order=1) for c in range(4)], -1); o[..., :3] /= np.maximum(o[..., 3:], 1) / 255
     o[..., :3] = np.clip(o[..., :3] * 1.18 + 6, 0, 255); m = Image.fromarray(np.clip(o, 0, 255).astype('uint8')); p = Image.new('RGBA', (W + 40, H + 30)); p.paste(m, (20, 20)); return glow(p, '#c43a7a', 6, .55), a
 # 1マス=1 としたときの大きさ(土台の画素数あたり)
+# 利用者の参考画像から種ごとに切り抜いた絵(tools/base/<系統><段階>.webp)。数字は頭頂から足までの画素
+REF = dict(goblin=[('goblin', 254), ('highgoblin', 345), ('goblinmage', 330), ('goblingeneral', 396), ('goblinking', 428), ('goblinlord', 440)], orc=[('orc', 340), ('highorc', 420), ('orcshaman', 425), ('orcgeneral', 440), ('orcking', 458), ('orclord', 462)])
 UNIT = dict(goblin=235, slime=300, wolf=275, spider=290, skeleton=270, bat=300, orc=265, warlock=275, minotaur=268, dragon=235)
 FAM = {'arachne': 'spider'}
 def main():
-    ppl = people(); fam = json.loads(os.popen(f"node -e \"const D=require('{R}/../js/data.js');const o={{}};for(const f in D.KIN)for(const m of D.KIN[f].list)o[m[0]]=f;Object.assign(o,{{gobrider:'wolf',gelbone:'slime',starslime:'slime',webwitch:'spider',chimera:'wolf',ogre:'orc',nightwing:'dragon',bonedragon:'dragon'}});console.log(JSON.stringify(o))\"").read()); im = build(); assert set(im) == set(fam), set(im) ^ set(fam); out = {}; Q = .8; tot = 0
+    ppl = people(); fam = json.loads(os.popen(f"node -e \"const D=require('{R}/../js/data.js');const o={{}};for(const f in D.KIN)for(const m of D.KIN[f].list)o[m[0]]=f;Object.assign(o,{{gobrider:'wolf',gelbone:'slime',starslime:'slime',webwitch:'spider',chimera:'wolf',ogre:'orc',nightwing:'dragon',bonedragon:'dragon'}});console.log(JSON.stringify(o))\"").read()); im = build(); ref = {k for l in REF.values() for k, _ in l}; assert set(im) | ref == set(fam) and not set(im) & ref, set(im) ^ set(fam); out = {}; Q = .8; tot = 0
     for k, f in fam.items():
+        if k in ref: continue
         a = im[k]; box = a.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox(); base = f; mid = {'goblin': 160, 'slime': 156, 'wolf': 165, 'spider': 160, 'skeleton': 160, 'bat': 155, 'orc': 165, 'warlock': 155, 'minotaur': 175, 'dragon': 165}[f] + PX; foot = {'slime': 380, 'bat': 400}.get(f, 398) + PY
         if k in ('vampire', 'vampirelord', 'trueancestor'): mid = 150 + PX
         c = a.crop(box).transpose(Image.FLIP_LEFT_RIGHT); c = c.resize((round(c.width * Q), round(c.height * Q)), Image.LANCZOS); bf = io.BytesIO(); c.save(bf, 'WEBP', quality=86, alpha_quality=90, method=6); tot += bf.tell(); u = UNIT[f]
         out[k] = [base64.b64encode(bf.getvalue()).decode(), round((mid - box[2]) / u, 3), round((box[1] - foot) / u, 3), round((box[2] - box[0]) / u, 3), round((box[3] - box[1]) / u, 3)]
     def put(k, c, box, u, mid, foot, sx=1, q=.8):
         nonlocal tot; c = c.resize((max(1, round(c.width * q * sx)), round(c.height * q)), Image.LANCZOS); bf = io.BytesIO(); c.save(bf, 'WEBP', quality=86, alpha_quality=90, method=6); tot += bf.tell(); out[k] = [base64.b64encode(bf.getvalue()).decode(), round((mid - box[2]) * sx / u, 3), round((box[1] - foot) / u, 3), round((box[2] - box[0]) * sx / u, 3), round((box[3] - box[1]) / u, 3)]
+    for f, l in REF.items():
+        for n, (k, h) in enumerate(l):
+            a = tone(Image.open(f'{R}/base/{f}{n}.webp').convert('RGBA'), 1.12, 1.08); u = h / (1.04 if f == 'goblin' else 1.12); w = np.asarray(a.getchannel('A')).astype('f'); m = w[int(a.height * .35):].sum(0); mid = float((m * np.arange(a.width)).sum() / m.sum()); put(k, a.transpose(Image.FLIP_LEFT_RIGHT), (0, 0, *a.size), u, mid, a.height - 6, q=min(1, 380 / a.height)); im[k] = a
     big = dict(captain=235, sage=225, slayer=215, brave=220, imp=330)
     for k, i in ppl.items():
         box = i.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox(); robed = k in ('priest', 'mage', 'sage'); put(k, i.crop(box).transpose(Image.FLIP_LEFT_RIGHT), box, big.get(k, 290), (155 if robed else 165) + PX, 398 + PY, 1 if robed or k == 'imp' else .88)
@@ -253,7 +249,7 @@ def main():
     im |= ppl | {'king': kg}
     open(f'{R}/../js/sprites.js', 'w').write('// tools/sprites.py が生成。手で編集しない。[画像, 左, 上, 幅, 高さ](1=1マス、足元が原点)\nconst SPRITES = ' + json.dumps(out, separators=(',', ':')) + ';\n'); print(len(out), '体', tot // 1024, 'KB')
     if len(sys.argv) > 1:
-        S = Image.new('RGB', (6 * 250, 15 * 230), (74, 62, 66)); ks = list(im)
+        S = Image.new('RGB', (6 * 250, 16 * 230), (74, 62, 66)); ks = list(im)
         for n, k in enumerate(ks): a = im[k].copy(); a.thumbnail((330, 300)); S.paste(a, (n % 6 * 250 - 10, n // 6 * 230 - 60), a)
         S.save(sys.argv[1])
 if __name__ == '__main__': main()
