@@ -3,7 +3,7 @@
 土台は左向き。ゲームでは右向きが基準なので、書き出すときに左右を反転する。"""
 import base64, io, json, math, os, sys
 import numpy as np
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 R = os.path.dirname(os.path.abspath(__file__)); PX, PY = 90, 130; CW, CH = 330 + PX * 2, 480 + PY + 20; SS = 3
 def load(k):
     a = Image.open(f'{R}/base/{k}.png'); o = Image.new('RGBA', (CW, CH)); o.paste(a, (PX, PY)); n = np.asarray(o).copy(); n[..., 3] = np.where(n[..., 3] < 14, 0, n[..., 3]); return Image.fromarray(n)
@@ -120,25 +120,7 @@ chestG = [(118, 246), (150, 236), (208, 226), (214, 262), (206, 290), (150, 290)
 rib = [(130, 196), (165, 184), (206, 194), (200, 236), (180, 250), (148, 246)]
 def build():
     o = {}; b = B
-    # スライム
-    s = b['slime']; top = [(96, 262), (130, 240), (172, 240), (212, 262)]
-    o['slime'] = s; o['poisonslime'] = over(tint(s, '#8a3fb0', .95, bright=.95), *[over(dot(x, y, r, '#b8f04a', 1.5, 200), dot(x - r * .3, y - r * .3, r * .3, '#ffffff', 1, 180)) for x, y, r in ((190, 300, 10), (76, 340, 7), (210, 348, 8), (124, 275, 6), (168, 345, 5), (244, 362, 5))])
-    o['metalslime'] = tone(tint(s, '#98a2ac', 1, gamma=1.5, bright=1.35), 1, 1.35); i = tint(s, '#d8451a', 1, gamma=1.1, bright=1.05); o['magmaslime'] = glow(over(flames([(110, 268), (150, 250), (192, 262)], 1.15), i, clip(over(*[soft(p, '#ffd05a', 2, 230) for p in ([(70, 330), (92, 345), (120, 340), (92, 350)], [(180, 280), (200, 300), (196, 330), (206, 302)], [(170, 350), (200, 342), (232, 358), (200, 350)])]), i)), '#ff6a1a', 10, .6)
-    o['kingslime'] = over(tint(s, '#2fa38c', .95, bright=1.05), crown(152, 246, 36)); o['emperorslime'] = glow(over(cape(88, 262, 220, '#5c1230', 378, .82, '#e6dcd0'), tint(s, '#c42a5a', .95), crown(152, 246, 40, tall=1.2, gem='#7ee0ea')), '#ff4a7a', 10, .6)
-    dead = lambda r, bone, e: over(robe(r, wsk), dot(142, 148, 23, '#0c0a12', 3), move(eyes(skel(bone, SKULL, 1.05), [(143, 157), (160, 156)], e, 3.2), -8, -6, .82, 0, (150, 153))) # 骸骨の顔の術師
-    # 吸血鬼
-    o['bat'] = b['bat']; o['bigbat'] = tint(b['bat'], '#7a5a44', .85, bright=1.25); i = tint(b['bat'], '#4a4a9c', .85, bright=1.15); o['eyebat'] = over(i, dot(147, 194, 27, '#15101c', 1.5), dot(147, 194, 24, '#ece4dc', 1), dot(155, 200, 18, '#9a8088', 6, 90), dot(144, 195, 13, '#c4202c', 1), dot(144, 195, 8, '#ff7a4a', 2, 160), dot(144, 195, 5, '#120a10', .8, 255, 10), dot(139, 189, 3.5, '#ffffff', .8))
-    vamp = lambda r, h, sk='#e6d2cf': over(robe(r, wsk), face(h, sk)); o['vampire'] = vamp('#6b1a2c', '#e4e0ea'); o['vampirelord'] = over(wings('#7c1a28', 158, 190, 1.0), sword(88, 236, 1, 0, '#e0303a'), vamp('#8c1626', '#2a1a22'), paint([(118, 196), (142, 210), (172, 192), (178, 204), (144, 224), (112, 206)], GD, .2)); o['trueancestor'] = glow(over(wings('#4a1a5c', 158, 180, 1.22), vamp('#3a1030', '#f0d88a', '#f0e2de'), paint([(114, 196), (142, 212), (176, 192), (184, 206), (144, 228), (106, 208)], '#d8c8b0', .2), crown(150, 112, 25, '#c42a38', '#ffffff', tall=1.25)), '#e0203a', 10, .6)
-    # 魔術師
-    trim = lambda c: clip(over(soft([(112, 230), (192, 226), (192, 235), (112, 240)], c, 1, 220), soft([(116, 186), (142, 206), (176, 182), (178, 190), (143, 215), (113, 194)], c, 1, 220), soft([(85, 372), (150, 384), (262, 372), (262, 382), (150, 395), (85, 383)], c, 1.2, 220)), b['warlock'])
-    o['warlock'] = b['warlock']; i = robe('#b83a1c', wsk, 1.15); o['pyromancer'] = over(staff('#ff6a1a', 88, 236), flames([(60, 112)], .8), eyes(i, [(135, 147), (150, 146)], '#ffc24a', 3), trim('#e0a92e')); o['icewitch'] = over(staff('#8ae8ff', 88, 236), ice([(44, 112, -8), (60, 104, 0), (76, 112, 8)], .7), over(robe('#4a9ac8', wsk, 1.2), face('#e4f4ff', '#f0e2e4', '#2a8ac8', False)))
-    o['necromancer'] = over(staff('#6af08a', 88, 236), dead('#2f4a3c', '#ece4cc', '#6aff8a')); beard = paint([(126, 160), (142, 168), (160, 160), (158, 200), (142, 238), (130, 200)], '#e8e6ea', .4)
-    hat2 = over(paint([(92, 132), (142, 116), (200, 124), (206, 138), (146, 134), (98, 146)], '#2f3a8c', .3), paint([(112, 128), (130, 80), (176, 20), (198, 34), (178, 62), (184, 126), (146, 118)], '#3a48a8', .6), paint([(112, 128), (146, 117), (184, 125), (183, 115), (146, 107), (115, 119)], GD, 0, 1.4)); o['archmage'] = over(cape(112, 176, 200, '#22285c'), staff('#5ae0ff', 88, 236, 1.15), eyes(robe('#3a48a0', wsk, 1.15), [(135, 147), (150, 146)], '#7ee8ff', 3), trim('#e0c060'), beard, hat2)
-    i = eyes(robe('#3a1f52', wsk, .95), [(135, 147), (150, 146)], '#ff6aff', 3.8); o['magusking'] = glow(over(cape(108, 172, 206, '#5c1a5c', w=1.3, fur='#d8c8e4'), staff('#ff6aff', 88, 236, 1.25), i, trim('#e0b040'), crown(150, 112, 27, tall=1.3, gem='#ff6aff'), orbit(['#ff7a2a', '#6ae0ff', '#ffe05a'], 160, 262, 105)), '#b04ae0', 9, .5)
-    # ミノタウロス
-    me = [(128, 138), (152, 136)]; o['minotaur'] = b['minotaur']; o['redminotaur'] = eyes(mino('#a3301c', '#2a1a18', 1.15, '#d02a20'), me, '#ffe08a', 3); i = mino('#7a5a48'); o['armorminotaur'] = over(i, plate(i, chestM, '#8a929c'), pauldron(240, 182, 34, '#8a929c'), pauldron(116, 204, 22, '#8a929c'), plate(i, [(110, 300), (150, 270), (150, 318), (118, 338)], '#8a929c', None), plate(i, [(212, 280), (262, 300), (258, 336), (226, 330)], '#8a929c', None))
-    i = mino('#5c4a60', '#2a3048'); o['minogeneral'] = over(cape(140, 170, 252, '#8c1a2a'), i, plate(i, chestM, '#4f628a'), pauldron(240, 182, 34, '#4f628a', '#c9ced4')); o['minoking'] = over(cape(134, 166, 256, '#8c1a2a', w=1.15, fur='#e2d8c6'), mino('#7a4428', BL, 1.1, '#e8b84a'), pauldron(238, 186, 28, GD), crown(146, 112, 27))
-    i = eyes(mino('#2f2a3c', '#4c0f1c', .85, '#ff8a2a'), me, '#ff5a2a', 4); o['gozu'] = glow(over(cape(130, 162, 262, '#3a0c18', w=1.25), flames([(150, 104), (182, 118), (206, 140), (228, 160)], 1.2), i, pauldron(240, 184, 34, DK, '#ff8a2a'), crown(146, 112, 28, '#c4502a', '#ffd24a', tall=1.2)), '#ff4a1a', 11, .65)
+    s = b['slime']
     # 合体種
     r = over(gob(None, '#7a3b2c'), helm(146, 186, 31, '#96704a')); r = cut(r, [(0, 100), (300, 100), (300, 300), (222, 322), (190, 340), (120, 335), (90, 345), (0, 345)], True, 2); o['gobrider'] = over(move(r, 18, -140, .86, 0, (150, 300)), b['wolf'], paint([(118, 172), (170, 164), (208, 196), (196, 212), (160, 196), (126, 194)], '#7a3b2c', .4), move(cut(gob(None, '#7a3b2c'), [(105, 285), (225, 285), (225, 330), (185, 345), (120, 335)], True, 2), 14, -138, .86, 0, (150, 300)))
     sk = move(eyes(SKULL, [(143, 157), (160, 156)], '#5aff9a', 3), 4, 158, 1.75, -8, (150, 153)); i = tint(s, '#4fa88c', .9, bright=1.1); body = i.copy(); body.putalpha(i.getchannel('A').point(lambda v: int(v * .62))); o['gelbone'] = over(tone(i, .6), clip(sk, i), body); i = tint(s, '#26266e', .95, bright=.95); o['starslime'] = glow(over(i, *[star(*q) for q in ((190, 290, 12), (72, 344, 8), (216, 340, 9), (120, 272, 8), (168, 355, 7), (240, 364, 6), (172, 262, 6))]), '#7a7aff', 10, .7)
@@ -211,8 +193,10 @@ def king(): # 本来の比率(題字用)と、遠目にも頭と胸が見える�
 # 利用者の参考画像から種ごとに切り抜いた絵(tools/base/<系統><段階>.webp)。数字は頭頂から足までの画素
 REF = dict(goblin=[('goblin', 254), ('highgoblin', 345), ('goblinmage', 330), ('goblingeneral', 396), ('goblinking', 428), ('goblinlord', 440)], orc=[('orc', 340), ('highorc', 420), ('orcshaman', 425), ('orcgeneral', 440), ('orcking', 458), ('orclord', 462)],
            wolf=[('direwolf', 271), ('shadowwolf', 326), ('hellhound', 382), ('frostwolf', 354), ('cerberus', 370), ('fenrir', 372)], dragon=[('babydragon', 230), ('wyvern', 390), ('dragon', 430), ('icedragon', 380), ('blackdragon', 420), ('dragonking', 430)],
-           skeleton=[('skeleton', 357), ('skelarcher', 352), ('skelknight', 398), ('lich', 405), ('deathknight', 415), ('undeadking', 412)], spider=[('spider', 330), ('venomspider', 336), ('ironspider', 400), ('arachne', 425), ('queenspider', 434), ('abyssspider', 385)])
-TALL = dict(goblin=1.04, orc=1.12, wolf=.9, dragon=1.2, skeleton=1.08, spider=.86) # REF の画素が何マス分か
+           skeleton=[('skeleton', 357), ('skelarcher', 352), ('skelknight', 398), ('lich', 405), ('deathknight', 415), ('undeadking', 412)], spider=[('spider', 330), ('venomspider', 336), ('ironspider', 400), ('arachne', 425), ('queenspider', 434), ('abyssspider', 385)],
+           slime=[('slime', 199), ('poisonslime', 210), ('metalslime', 225), ('magmaslime', 234), ('kingslime', 262), ('emperorslime', 254)], bat=[('bat', 430), ('bigbat', 450), ('eyebat', 440), ('vampire', 430), ('vampirelord', 465), ('trueancestor', 460)],
+           warlock=[('warlock', 410), ('pyromancer', 395), ('icewitch', 435), ('necromancer', 405), ('archmage', 420), ('magusking', 465)], minotaur=[('minotaur', 394), ('redminotaur', 433), ('armorminotaur', 435), ('minogeneral', 441), ('minoking', 455), ('gozu', 460)])
+TALL = dict(goblin=1.04, orc=1.12, wolf=.9, dragon=1.2, skeleton=1.08, spider=.86, slime=.5, bat=1.02, warlock=1.1, minotaur=1.18) # REF の画素が何マス分か
 UNIT = dict(goblin=235, slime=300, wolf=275, spider=290, skeleton=270, bat=300, orc=265, warlock=275, minotaur=268, dragon=235)
 FAM = {'arachne': 'spider'}
 def main():
@@ -220,14 +204,13 @@ def main():
     for k, f in fam.items():
         if k in ref: continue
         a = im[k]; box = a.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox(); base = f; mid = {'goblin': 160, 'slime': 156, 'wolf': 165, 'spider': 160, 'skeleton': 160, 'bat': 155, 'orc': 165, 'warlock': 155, 'minotaur': 175, 'dragon': 165}[f] + PX; foot = {'slime': 380, 'bat': 400}.get(f, 398) + PY
-        if k in ('vampire', 'vampirelord', 'trueancestor'): mid = 150 + PX
         c = a.crop(box).transpose(Image.FLIP_LEFT_RIGHT); c = c.resize((round(c.width * Q), round(c.height * Q)), Image.LANCZOS); bf = io.BytesIO(); c.save(bf, 'WEBP', quality=86, alpha_quality=90, method=6); tot += bf.tell(); u = UNIT[f]
         out[k] = [base64.b64encode(bf.getvalue()).decode(), round((mid - box[2]) / u, 3), round((box[1] - foot) / u, 3), round((box[2] - box[0]) / u, 3), round((box[3] - box[1]) / u, 3)]
     def put(k, c, box, u, mid, foot, sx=1, q=.8):
         nonlocal tot; c = c.resize((max(1, round(c.width * q * sx)), round(c.height * q)), Image.LANCZOS); bf = io.BytesIO(); c.save(bf, 'WEBP', quality=86, alpha_quality=90, method=6); tot += bf.tell(); out[k] = [base64.b64encode(bf.getvalue()).decode(), round((mid - box[2]) * sx / u, 3), round((box[1] - foot) / u, 3), round((box[2] - box[0]) * sx / u, 3), round((box[3] - box[1]) / u, 3)]
     for f, l in REF.items():
         for n, (k, h) in enumerate(l):
-            a = tone(Image.open(f'{R}/base/{f}{n}.webp').convert('RGBA'), 1.12, 1.08); u = h / TALL[f]; w = np.asarray(a.getchannel('A')).astype('f'); m = w[int(a.height * .35):].sum(0); mid = float((m * np.arange(a.width)).sum() / m.sum()); put(k, a.transpose(Image.FLIP_LEFT_RIGHT), (0, 0, *a.size), u, mid, a.height - 6, q=min(1, 380 / a.height)); im[k] = a
+            a = tone(Image.open(f'{R}/base/{f}{n}.webp').convert('RGBA'), 1.12, 1.08); u = h / TALL[f]; w = np.asarray(a.getchannel('A')).astype('f'); m = w[int(a.height * .35):].sum(0); mid = float((m * np.arange(a.width)).sum() / m.sum()); a = ImageOps.mirror(a) if k == 'vampire' else a; mid = a.width - mid if k == 'vampire' else mid; put(k, a.transpose(Image.FLIP_LEFT_RIGHT), (0, 0, *a.size), u, mid, a.height - 6 + (.36 * u if k.endswith('bat') else 0), q=min(1, 380 / a.height)) # 吸血鬼だけ右向きの絵。コウモリは浮かせる; im[k] = a
     big = dict(captain=235, sage=225, slayer=215, brave=220, imp=330)
     for k, i in ppl.items():
         box = i.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox(); robed = k in ('priest', 'mage', 'sage'); put(k, i.crop(box).transpose(Image.FLIP_LEFT_RIGHT), box, big.get(k, 290), (155 if robed else 165) + PX, 398 + PY, 1 if robed or k == 'imp' else .88)
