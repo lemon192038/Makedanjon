@@ -213,15 +213,27 @@ const Art = (() => {
   }
 
   // p: { t, moving, atk:0..1, face, hurt, stun, rage }
+  // ---------- 魔物の絵(js/sprites.js) ----------
+  // 読み込みが済むまでと、絵のない種(インプ・闇堕ち)はベクター描画を使う
+  const PIC = {}, small = new Map();
+  function load(done) { if (typeof SPRITES === 'undefined') return done?.(); let n = Object.keys(SPRITES).length; for (const k in SPRITES) { const m = new Image(), [src, l, t, w, h] = SPRITES[k]; m.onload = m.onerror = () => { if (m.naturalWidth) PIC[k] = { m, l, t, w, h }; if (!--n) done?.(); }; m.src = 'data:image/webp;base64,' + src; } }
+  function shrink(k, px) { // 表示の大きさに合わせて縮めた絵を使い回す(縮小のざらつきと負荷を防ぐ)
+    const m = PIC[k].m, H = m.naturalHeight; if (px >= H * .8) return m; const q = Math.ceil(Math.log(Math.max(12, px)) / .16), key = k + q; let v = small.get(key); if (v) return v; if (small.size > 260) small.delete(small.keys().next().value);
+    const h = Math.min(H, Math.round(Math.exp(q * .16))), w = Math.max(1, Math.round(m.naturalWidth * h / H)); v = document.createElement('canvas'); v.width = w; v.height = h; const g = v.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(m, 0, 0, w, h); small.set(key, v); return v;
+  }
+  function picture(k, q, atk) {
+    const s = PIC[k], fly = KIN[k][0] === 'bat', soft = KIN[k][0] === 'slime', b = Math.sin(q.t * (soft ? 4 : 2.4)) * (soft ? .035 : .012); c.translate(0, .42 + (fly ? -.12 + Math.sin(q.t * 5) * .04 : 0)); c.rotate(atk * .16);
+    c.scale((fly ? 1 - Math.abs(Math.sin(q.t * 9)) * .16 : 1 - b) + atk * .05, 1 + b); const T = c.getTransform(); c.drawImage(shrink(k, Math.hypot(T.c, T.d) * s.h), s.l, s.t, s.w, s.h);
+  }
   function unit(ctx, k, x, y, s, p = {}) {
     c = ctx; ow = p.ow || 1; const t = p.t || 0, moving = p.moving, step = moving ? Math.sin(t * 12) * .05 : 0;
     const V = KIN[k]; c.save(); c.translate(x, y); c.scale(s, s);
-    if (V?.[2].glow && !p.noShadow) { c.globalAlpha *= .35 + Math.sin(t * 3) * .08; el(0, .4, .46 * V[1], .18 * V[1], V[2].glow, 0); c.globalAlpha = p.alpha ?? 1; }
+    if (V?.[2].glow && !p.noShadow && !PIC[k]) { c.globalAlpha *= .35 + Math.sin(t * 3) * .08; el(0, .4, .46 * V[1], .18 * V[1], V[2].glow, 0); c.globalAlpha = p.alpha ?? 1; }
     if (!p.noShadow) { c.globalAlpha *= .35; el(0, .4, k === 'king' || HERO[k]?.s ? .34 : (V?.[0] === 'dragon' ? .5 : .24) * (V ? V[1] : 1), .08, '#000', 0); c.globalAlpha = p.alpha ?? 1; }
     c.scale(p.face < 0 ? -1 : 1, 1); if (V) { c.translate(0, .42 * (1 - V[1])); c.scale(V[1], V[1]); } if (p.lead && !(V?.[1] > 1.1)) c.scale(1.3, 1.3); c.translate((p.atk || 0) * .12, moving ? -Math.abs(Math.sin(t * 12)) * .05 : 0);
     if (moving) c.rotate(Math.sin(t * 12) * .05);
     const q = { t, step, swing: (p.atk || 0) * 1.3, rage: p.rage };
-    if (k === 'king') king(q); else (HERO[k] ? hero(k, q) : V ? MON[V[0]](q, V[2]) : MON[k](q));
+    if (V && PIC[k]) picture(k, q, p.atk || 0); else if (k === 'king') king(q); else (HERO[k] ? hero(k, q) : V ? MON[V[0]](q, V[2]) : MON[k](q));
     c.restore(); ow = 1;
   }
 
@@ -332,6 +344,7 @@ const Art = (() => {
   function icon(cv, k, px) {
     const r = Math.min(3, window.devicePixelRatio || 1); cv.width = cv.height = px * r; cv.style.width = cv.style.height = px + 'px';
     const x = cv.getContext('2d'), s = px * r;
+    if (PIC[k]) { const m = PIC[k].m, z = s * .94 / Math.max(m.naturalWidth, m.naturalHeight), w = m.naturalWidth * z, h = m.naturalHeight * z; x.imageSmoothingQuality = 'high'; x.drawImage(shrink(k, h), (s - w) / 2, (s - h) / 2, w, h); return; }
     const V = KIN[k], tall = V && (V[2].crown || V[2].hat || V[2].helm || V[2].feather || V[2].flame), big = V ? ({ dragon: V[2].slim ? .48 : .57, minotaur: .6, orc: .74, vampire: .82, wolf: .84 }[V[0]] || .9) * (tall ? .84 : 1) * (.94 + .06 * Math.min(1.2, V[1])) / V[1] : k === 'king' ? .72 : HERO[k]?.s ? .68 : .9;
     if (isUnit(k)) unit(x, k, s / 2, s * (V ? .95 - .42 * big : .54 + (1 - big) * .16), s * big, { t: 1, noShadow: true }); else if (k === 'throne') throne(x, s / 2, s * .64, s * .66, 0, 1);
     else if (OBJ[k]) obj(x, k, s / 2, s / 2, s * .92, { t: 1 }); else glyph(x, k, s);
@@ -352,5 +365,5 @@ const Art = (() => {
     if (k === 'heal') { c.beginPath(); c.moveTo(0, .34); c.bezierCurveTo(-.55, -.02, -.28, -.42, 0, -.16); c.bezierCurveTo(.28, -.42, .55, -.02, 0, .34); fs('#b52a4a'); line(0, -.08, 0, .16, '#fff', .05); line(-.12, .04, .12, .04, '#fff', .05); }
     c.restore();
   }
-  return { unit, obj, throne, torch, terrain, isTorch, gate, icon, isUnit, flame(ctx, x, y, s, t) { c = ctx; c.save(); c.translate(x, y); c.scale(s, s); flameShape(0, 0, 1, t); c.restore(); } };
+  return { load, pics: PIC, unit, obj, throne, torch, terrain, isTorch, gate, icon, isUnit, flame(ctx, x, y, s, t) { c = ctx; c.save(); c.translate(x, y); c.scale(s, s); flameShape(0, 0, 1, t); c.restore(); } };
 })();

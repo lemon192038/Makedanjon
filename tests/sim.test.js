@@ -85,6 +85,10 @@ test('探検: 出ている間は枠を使い、成功すると金と品、失敗
   const g = Q.gold; go(Q, 50); assert.equal(Q.trips.length, 0); assert.equal(Sim.mine(Q).length, 3); assert.ok(Q.gold > g && Object.values(Q.bag).reduce((a, b) => a + b, 0) === 1); assert.ok(Sim.mine(Q).every(u => u.xp > 0 || u.lv > 1)); go(Q, 15); assert.ok(Sim.mine(Q).every(u => Math.hypot(u.x - u.home % W, u.y - (u.home / W | 0)) < .5), '持ち場へ戻る');
   assert.equal(Sim.sendTrip(Q, 'hill', ids), null); Q.trips[0].odds = 0; go(Q, 46); assert.equal(Sim.mine(Q).length, 3); assert.ok(Sim.mine(Q).every(u => u.hp < u.max * .5));
 });
+test('魔物の絵: 68種すべてに画像があり、寸法が正しい', () => {
+  const P = new Function(require('fs').readFileSync(__dirname + '/../js/sprites.js', 'utf8') + ';return SPRITES')(), ks = Object.keys(D.MON).filter(k => k !== 'fallen'); assert.deepEqual(Object.keys(P).sort(), ks.sort()); assert.equal(new Set(Object.values(P).map(q => q[0])).size, 68);
+  for (const k of ks) { const [b, l, t, w, h] = P[k]; assert.equal(Buffer.from(b, 'base64').toString('latin1', 8, 12), 'WEBP', k); assert.ok(l < 0 && l + w > 0 && t < 0 && w < 2 && h < 2, k); }
+});
 test('魔王はボタンを押したときだけ、向いている方向を攻撃する', () => {
   const mkv = () => { const S = mk(13); S.tiles[at(47, 11)] = S.tiles[at(49, 11)] = T.FLOOR; for (const x of [47, 49]) { const f = { hero: 1, id: x, k: 'villager', g: 0, role: 'loot', e: 0, lv: 0, x, y: 12, cd: 99, stun: 99, slow: 0, loot: 0, busy: 0, pat: 99, face: 1 }; f.st = Sim.monStat ? { ...D.HERO.villager } : 0; f.hp = f.max = 500; S.foes.push(f); } S.king.x = 48; S.king.y = 12; return S; };
   const a = mkv(); go(a, 3); assert.ok(a.foes.every(f => f.hp === 500), '自動では攻撃しない');

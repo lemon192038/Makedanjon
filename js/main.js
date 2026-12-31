@@ -429,7 +429,7 @@
     Art.throne(g, kx, fy - ks * .2, ks * .98, now, 1, .45);
     Art.unit(g, 'king', kx, fy - ks * .1, ks * .72, { t: now, ow: .5 });
     const m = ['orc', 'slime', 'skeleton', 'goblin', 'dragon'], s = ks * .3;
-    m.forEach((k, i) => { const p = [[-.62, .1], [-.38, .2], [.36, .2], [.6, .1], [-.6, -.62]][i]; Art.unit(g, k, kx + ks * p[0] * (wide ? 1 : .88), fy + ks * p[1] - s * .3, s * (k === 'dragon' ? .8 : 1), { t: now + i, face: p[0] > 0 ? -1 : 1, noShadow: k === 'dragon', ow: .7 }); });
+    m.forEach((k, i) => { const p = [[-.62, .1], [-.38, .2], [.3, .2], [.5, .1], [-.52, -.6]][i]; Art.unit(g, k, kx + ks * p[0] * (wide ? 1 : .88), fy + ks * p[1] - s * .3, s * (k === 'dragon' ? .8 : 1), { t: now + i, face: p[0] > 0 ? -1 : 1, noShadow: k === 'dragon', ow: .7 }); });
     for (const x of wide ? [.47, .96] : [.08, .92]) Art.torch(g, w * x, fy - ks * .5, ks * .3, now + x);
     if (!wide) { const q = g.createLinearGradient(0, h * .5, 0, h * .66); q.addColorStop(0, '#2b0f1800'); q.addColorStop(1, '#2b0f18'); g.fillStyle = q; g.fillRect(0, h * .5, w, h); }
   }
@@ -452,7 +452,7 @@
     if (S.fx.length) effects(); if (!S) return;
     if ((tick += dt) > .15) { tick = 0; hud(); live(); drawMini(); } if ((slow += dt) > .5) { slow = 0; draw(); } scene();
   }
-  ready = true; new ResizeObserver(resize).observe(cv); icons($('app')); title();
+  ready = true; new ResizeObserver(resize).observe(cv); icons($('app')); title(); Art.load(() => { html = ''; if (S) draw(true); icons(document.body); });
   // 公開ページの更新時に進行を引き継ぐ
   const hot = window.claude?.hot; hot?.snapshot?.(() => { if (S) persist(); return { save: S ? (S.tut ? tutSave : saved) : null }; }); hot?.ready?.(d => { const s = d?.save && Sim.load(d.save); if (s && !S) enter(s); });
   requestAnimationFrame(frame);
