@@ -25,6 +25,11 @@ const DATA = {
     grave:  { tab: 'room', name: '墓地', cost: 100, lv: 4, desc: '討伐5人ごとに骸骨兵が無料で生まれる。' },
     spring: { tab: 'room', name: '癒しの泉', cost: 110, lv: 5, desc: '3マス以内の魔物と魔王を癒す。' },
     banner: { tab: 'room', name: '魔王の軍旗', cost: 160, lv: 6, desc: '3マス以内の魔物の攻撃+25%。' },
+    candle: { tab: 'room', name: '髑髏の燭台', cost: 45, lv: 1, charm: 6, desc: '城の魔力+6。魔力が高いほど志願者が来る。' },
+    gargoyle: { tab: 'room', name: 'ガーゴイル像', cost: 90, lv: 2, charm: 12, desc: '城の魔力+12。違う調度を隣に並べると魔力が増す。' },
+    ritual: { tab: 'room', name: '儀式の台', cost: 160, lv: 4, charm: 20, desc: '城の魔力+20。' },
+    portrait: { tab: 'room', name: '魔王の肖像', cost: 240, lv: 7, charm: 30, desc: '城の魔力+30。' },
+    abyssorb: { tab: 'room', name: '深淵の水晶', cost: 380, lv: 10, charm: 46, desc: '城の魔力+46。強い魔物ほど惹かれて来る。' },
     cache:  { tab: 'wild', name: '眠れる秘宝', cost: 0, lv: 99, desc: '魔王か配下が触れると手に入る。' },
     den:    { tab: 'wild', name: '魔物の巣', cost: 0, lv: 99, desc: '主を従えれば、魔物が生まれ続ける。' },
   },
@@ -198,5 +203,32 @@ Object.assign(DATA.KIN, {
   ] },
 });
 for (const f in DATA.KIN) DATA.KIN[f].list.forEach(([k, name, cost, lv, cap, hp, atk, def, desc, x], n, l) => { DATA.MON[k] = { name, cost, lv, cap, hp, atk, def, desc, ...DATA.KIN[f].base, ...x, fam: f, rank: n + 1, up: l[n + 1]?.[0] }; });
+// 合体でだけ生まれる種。a と b は素材の系統
+DATA.FUSE = [
+  ['goblin', 'wolf', 'gobrider', { name: 'ゴブリンライダー', cost: 420, cap: 1, hp: 260, atk: 36, def: 5, rate: .7, range: 1.15, spd: 3.2, ag: 8, desc: '狼を駆る突撃兵。逃げる者を許さない。' }],
+  ['slime', 'skeleton', 'gelbone', { name: '骸スライム', cost: 440, cap: 1, hp: 420, atk: 24, def: 6, rate: 1, range: 1.15, spd: 1.4, ag: 4, revive: .8, regen: .01, desc: '骨を取り込んだ粘液。倒れても蘇る。' }],
+  ['slime', 'warlock', 'starslime', { name: '星喰いスライム', cost: 480, cap: 1, hp: 380, atk: 40, def: 4, rate: 1.3, range: 3.4, spd: 1.3, ag: 5, aoe: 1.2, slow: 1.5, shot: 'dark', desc: '星の魔法を操る、夜空色の粘液。' }],
+  ['spider', 'warlock', 'webwitch', { name: '呪糸の魔女', cost: 520, cap: 1, hp: 260, atk: 46, def: 4, rate: 1.2, range: 4.2, spd: 1.7, ag: 6, aoe: 1.1, slow: 2, stun: [.2, 1], shot: 'web', desc: '呪いの糸を遠くまで張り巡らせる。' }],
+  ['wolf', 'bat', 'chimera', { name: 'キマイラ', cost: 760, cap: 2, hp: 640, atk: 62, def: 8, rate: .8, range: 1.15, spd: 3, ag: 8, aoe: 1, leech: .15, dot: [10, 3], desc: '翼と二つの頭を持つ合成獣。' }],
+  ['orc', 'minotaur', 'ogre', { name: '鬼神', cost: 900, cap: 2, hp: 980, atk: 86, def: 14, rate: 1.2, range: 1.3, spd: 1.8, ag: 5, aoe: 1.1, stun: [.2, 1], desc: '二本角の荒ぶる鬼。拳ひとつで隊列を崩す。' }],
+  ['bat', 'dragon', 'nightwing', { name: '夜翼竜', cost: 1050, cap: 3, hp: 860, atk: 82, def: 9, rate: 1.4, range: 2.8, spd: 3, ag: 8, aoe: 1.2, leech: .2, shot: 'dark', desc: '夜空を裂く、血を好む竜。' }],
+  ['skeleton', 'dragon', 'bonedragon', { name: 'ドラゴンゾンビ', cost: 1250, cap: 4, hp: 1250, atk: 98, def: 13, rate: 1.7, range: 3.2, spd: 1.1, ag: 5, aoe: 1.5, revive: .5, dot: [14, 4], shot: 'dark', desc: '死してなお腐敗の息を吐く竜。' }],
+];
+for (const [a, , k, d] of DATA.FUSE) DATA.MON[k] = { ...d, lv: 99, hide: 1, rank: 4, fam: 'fuse', kin: a };
+// 贈り物。系統ごとに好物が違う(好物は効果2倍)
+DATA.GIFT = {
+  meat: { name: '骨付き肉', cost: 30 }, honey: { name: '蜂蜜菓子', cost: 25 }, wine: { name: '真紅の葡萄酒', cost: 45 }, bone: { name: '古の骨', cost: 35 },
+  gem: { name: '光る石', cost: 40 }, book: { name: '禁書', cost: 50 }, silk: { name: '月の絹', cost: 40 }, axe: { name: '黒鉄の武具', cost: 50 },
+};
+DATA.FAV = { goblin: 'axe', slime: 'honey', wolf: 'meat', spider: 'silk', skeleton: 'bone', bat: 'wine', orc: 'meat', warlock: 'book', minotaur: 'axe', dragon: 'gem', fallen: 'wine' };
+// 探検先。need: 必要な戦力 / t: 秒 / gold / items: 見つかる品 / n: 品数 / mon: 魔物に出会う確率
+DATA.TRIP = {
+  hill: { name: '麓の村はずれ', lv: 1, need: 70, t: 45, gold: 50, items: ['honey', 'meat'], n: 1, mon: .15, xp: 12, desc: '小手調べに。' },
+  mine: { name: '廃坑', lv: 3, need: 150, t: 60, gold: 120, items: ['gem', 'axe'], n: 2, mon: .15, xp: 20, desc: '金と石が眠る。' },
+  wood: { name: '迷いの森', lv: 5, need: 280, t: 75, gold: 90, items: ['silk', 'honey', 'meat'], n: 3, mon: .5, xp: 30, desc: '魔物と出会いやすい。' },
+  ruin: { name: '古代遺跡', lv: 8, need: 550, t: 90, gold: 280, items: ['book', 'bone', 'gem'], n: 3, mon: .3, xp: 48, desc: '禁書と財宝が残る。' },
+  tomb: { name: '忘れられた王墓', lv: 12, need: 1000, t: 110, gold: 520, items: ['bone', 'wine', 'axe'], n: 4, mon: .4, xp: 75, desc: '死者の王が守る。' },
+  peak: { name: '竜の霊峰', lv: 17, need: 1900, t: 130, gold: 1000, items: ['gem', 'wine', 'book'], n: 5, mon: .6, xp: 120, desc: '最も険しく、最も実り多い。' },
+};
 DATA.MON.fallen = { name: '闇堕ちの冒険者', hide: 1, cost: 120, lv: 99, cap: 1, hp: 110, atk: 16, def: 3, rate: 1, range: 1.15, spd: 1.8, ag: 5, desc: '捕虜を堕として得た忠実なしもべ。', rank: 1 };
 if (typeof module !== 'undefined') module.exports = DATA;

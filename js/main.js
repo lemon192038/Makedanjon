@@ -32,12 +32,13 @@
   const TABS = { work: '工事', trap: '罠', room: '施設', mon: '魔物', info: '情勢' };
   const lookText = () => touchUI ? '左下のスティックで魔王が移動。魔物・設備・門をタップで詳細。' : WORK[0][3];
   let html = '', touching = false, shut = false; // shut: 建設パネルを閉じているか
+  let sub = null; // 魔物タブから開く小画面(探検・志願者・贈り物・合体)
   function fold(v) { shut = v; draw(true); }
   function draw(force) {
     if (!S) return; hud(); guide(); if (touching && !force) return;
     const u = sel?.t === 'mon' ? S.units.find(q => q.id === sel.id) : null; if (sel?.t === 'mon' && !u || sel?.t === 'obj' && !S.objs[sel.id]) { sel = moving = null; }
     $('app').classList.toggle('shut', shut && !sel); $('popen').hidden = !shut || !!sel; $('tooloff').hidden = !shut || !!sel || tool === 'look';
-    const h = `<div class="tabs" role="tablist">${Object.entries(TABS).map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k && !sel}">${n}</button>`).join('')}<button data-act="shut" aria-label="パネルを閉じる">×</button></div>` + (sel ? info(u) : tab === 'info' ? situation() : cards());
+    const h = `<div class="tabs" role="tablist">${Object.entries(TABS).map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k && !sel}">${n}</button>`).join('')}<button data-act="shut" aria-label="パネルを閉じる">×</button></div>` + (subOn(u) ? subview(u) : sel ? info(u) : tab === 'info' ? situation() : cards());
     if (h !== html || !panel.firstChild) {
       const o = panel.querySelector('.cards'), sc = o && [o.scrollTop, o.scrollLeft, o.dataset.t]; html = h; panel.innerHTML = h; icons(panel);
       const n = panel.querySelector('.cards'); if (n && sc && sc[2] === n.dataset.t) { n.scrollTop = sc[0]; n.scrollLeft = sc[1]; }
@@ -57,9 +58,41 @@
   function cards() {
     const list = tab === 'work' ? WORK.map(([k, n, c, d]) => ({ k, n, d: k === 'look' ? lookText() : d + (k === 'dig' ? digSum() : ''), c: k === 'imp' ? Sim.price(S, k) + 'G' : c, poor: k === 'imp' && S.gold < Sim.price(S, k) }))
       : Object.entries(tab === 'mon' ? D.MON : D.OBJ).filter(([, d]) => tab === 'mon' ? d.fam === fam : d.tab === tab).map(([k, d]) => ({ k, n: d.name + (d.cap > 1 ? ` (枠${d.cap})` : ''), c: Sim.price(S, k) + 'G', d: d.desc, lock: !Sim.unlocked(S, k), poor: S.gold < Sim.price(S, k) }));
-    const all = tab === 'mon' ? `<button class="card" data-act="rally">${ic('banner')}<b>${S.units.some(u => u.follow) ? '全軍を持ち場へ戻す' : '全軍を魔王に随伴'}</b><em></em><small>魔王について行き、天然ダンジョンの攻略や出撃に使う。</small></button>` : '';
+    const all = tab === 'mon' ? `<button class="card" data-act="rally">${ic('banner')}<b>${S.units.some(u => u.follow) ? '全軍を持ち場へ戻す' : '全軍を魔王に随伴'}</b><em></em><small>魔王について行き、天然ダンジョンの攻略や出撃に使う。</small></button>` + (S.tut ? '' : `<button class="card" data-act="open" data-k="guest">${ic('guest')}<b>志願者</b><em>${S.guests.length ? S.guests.length + '名' : ''}</em><small>城の魔力${Sim.charm(S)}に惹かれて来た魔物を迎える。</small></button><button class="card" data-act="open" data-k="trip">${ic('trip')}<b>探検に出す</b><em>${S.trips.length ? `${S.trips.length}隊` : ''}</em><small>金と贈り物を持ち帰る。</small></button>`) : '';
     const fams = tab === 'mon' ? `<div class="fams" role="tablist" aria-label="魔物の系統">${Object.entries(D.KIN).map(([k, f]) => `<button role="tab" data-fam="${k}" aria-selected="${k === fam}">${ic(f.list[0][0], 30)}<span>${f.name}</span></button>`).join('')}</div>` : '';
     return fams + `<div class="cards" data-t="${tab}${tab === 'mon' ? fam : ''}">${all}` + list.map(q => `<button class="card${tool === q.k ? ' on' : ''}${q.poor ? ' poor' : ''}" data-tool="${q.k}" ${q.lock ? 'disabled' : ''}>${ic(q.k)}<b>${q.n}</b><em>${q.lock ? lvText(q.k) : q.c}</em><small>${q.d}</small></button>`).join('') + '</div>';
+  }
+  const subOn = u => { if (sub?.id && !(u && u.id === sub.id && u.side === 'mine')) sub = null; return sub && (sub.id || !sel && tab === 'mon'); };
+  const mline = u => `${D.MON[u.k].name}${u.plus ? '+' + u.plus : ''} Lv${u.lv}`;
+  function subview(u) {
+    const top = (t, p) => `<div class="sect lead"><h3>${t}</h3><p>${p}</p><div class="row">${btn('back', sub.k ? '行き先を選び直す' : '戻る')}</div></div>`; let h = '';
+    if (sub.t === 'guest') {
+      h = top('志願者', `城の魔力 ${Sim.charm(S)}。「施設」の調度を違う種類どうし近くに並べると魔力が増し、志願者が早く、強くなる。`) + (S.guests.map((g, i) => `<div class="sect cap">${ic(g.k, 44)}<b>${D.MON[g.k].name} Lv${g.lv}</b><p>枠${D.MON[g.k].cap}　あと${Math.ceil(g.t / 10) * 10}秒で帰る</p><div class="row">${btn('hire', g.fee ? `迎える ${g.fee}G` : '迎える(無料)', 'primary', `data-n="${i}"`)}</div></div>`).join('') || `<div class="sect"><p>${Sim.charm(S) ? 'いまは誰も来ていない。しばらく待とう。' : '燭台やガーゴイル像を置くと、魔物が志願してくる。'}</p></div>`);
+    } else if (sub.t === 'gift') {
+      const f = Sim.favOf(u), left = Sim.fedLeft(S, u); h = top(`${mline(u)}に贈る`, `なつき度 ${u.love || 0}/100(体力と攻撃 +${Math.round((u.love || 0) * .2)}%)<br>好物は${D.GIFT[f].name}。今日はあと${left}回。`) + Object.entries(D.GIFT).sort((a, b) => (b[0] === f) - (a[0] === f)).map(([k, d]) => `<button class="card" data-act="give" data-k="${k}" ${left ? '' : 'disabled'}>${ic(k)}<b>${d.name}${k === f ? ' ★好物' : ''}</b><em>${S.bag[k] ? `所持${S.bag[k]}` : d.cost + 'G'}</em><small>経験+${k === f ? 28 : 14}　なつき+${k === f ? 12 : 6}</small></button>`).join('');
+    } else if (sub.t === 'fuse') {
+      const v = sub.m && S.units.find(q => q.id === sub.m); if (v) { const p = Sim.fusePlan(S, u.id, v.id); h = `<div class="sect lead"><h3>${mline(u)} と ${mline(v)}</h3>${p.k ? `<p class="evo">${ic(p.k, 52)}<span><b>${D.MON[p.k].name}</b> Lv${p.lv}(枠${D.MON[p.k].cap})<br>${D.MON[p.k].desc}</span></p>` : `<p>${mline(u)}の体力と攻撃が+8%、経験も入る。</p>${p.hint ? `<p><b>両方をLv4以上にすると「${D.MON[p.hint].name}」が生まれる。</b></p>` : ''}`}<p>${p.err || `${mline(v)}は姿を消す。`}</p><div class="row">${btn('dofuse', `合体 ${p.cost}G`, 'primary', p.err ? 'disabled' : '')}${btn('back', '選び直す')}</div></div>`; }
+      else h = top(`${mline(u)}の合体相手`, '相性のよい系統なら新種が生まれ、ほかは力を受け継ぐ。相手は姿を消す。') + (Sim.mine(S).filter(q => q !== u && !q.down).map(q => [q, Sim.fusePlan(S, u.id, q.id)]).sort((a, b) => !!b[1].k - !!a[1].k || !!b[1].hint - !!a[1].hint || !!a[1].err - !!b[1].err).slice(0, 24).map(([q, p]) => `<button class="card" data-act="mate" data-n="${q.id}">${ic(q.skin || q.k)}<b>${mline(q)}</b><em>${p.k ? '新種' : ''}</em><small>${p.k ? '→ ' + D.MON[p.k].name : p.hint ? `Lv4どうしで ${D.MON[p.hint].name}` : p.err || '力を受け継ぐ +8%'}</small></button>`).join('') || '<div class="sect"><p>相手になる魔物がいない。</p></div>');
+    } else if (!sub.k) {
+      h = top('探検', '魔物を外へ送り、金と贈り物を持ち帰らせる。出かけている間、迷宮の守りは薄くなる。') + Object.entries(D.TRIP).map(([k, d]) => { const q = S.trips.find(q => q.k === k), lock = S.king.lv < d.lv; return `<button class="card" data-act="dest" data-k="${k}" ${q || lock ? 'disabled' : ''}>${ic('trip')}<b>${d.name}</b><em>${lock ? `魔王Lv${d.lv}` : q ? `あと${Math.ceil(q.t)}秒` : `目安 戦力${d.need}`}</em><small>${q ? `${q.team.length}体が探検中` : `${d.desc}約${d.gold}G、${d.items.map(i => D.GIFT[i].name).join('・')}`}</small></button>`; }).join('');
+    } else {
+      const d = D.TRIP[sub.k], all = Sim.tripReady(S).sort((a, b) => Sim.might(b) - Sim.might(a)); sub.ids = sub.ids.filter(i => all.some(q => q.id === i)); const team = all.filter(q => sub.ids.includes(q.id)), od = Math.round(Sim.tripOdds(sub.k, team) * 100);
+      h = `<div class="sect lead"><h3>${d.name}</h3><p>成功率 <b>${od}%</b>　${team.length}/5体　${d.t}秒</p><div class="row">${btn('go', '出発', 'primary', team.length ? '' : 'disabled')}${btn('auto', 'おまかせ')}${btn('back', '戻る')}</div></div>` + (all.slice(0, 30).map(q => `<button class="card${sub.ids.includes(q.id) ? ' on' : ''}" data-act="pickm" data-n="${q.id}" aria-pressed="${sub.ids.includes(q.id)}">${ic(q.skin || q.k)}<b>${mline(q)}</b><em>戦力${Math.round(Sim.might(q))}</em><small>${sub.ids.includes(q.id) ? '選択中' : 'タップで加える'}</small></button>`).join('') || '<div class="sect"><p>出かけられる魔物がいない。</p></div>');
+    }
+    return `<div class="cards" data-t="sub${sub.t}${sub.k || ''}${sub.m || ''}">${h}</div>`;
+  }
+  function subact(d) { // 小画面のボタン
+    const n = +d.n, u = sel?.id;
+    switch (d.act) {
+      case 'open': sub = { t: d.k, id: ['gift', 'fuse'].includes(d.k) ? u : 0 }; break; case 'back': if (sub.k) sub.k = null; else if (sub.m) sub.m = null; else sub = null; break;
+      case 'hire': return act(Sim.hire(S, n)); case 'give': return act(Sim.gift(S, u, d.k)); case 'mate': sub.m = n; break;
+      case 'dofuse': { const m = sub.m; sub.m = null; if (act(Sim.fuse(S, u, m))) sub = null; break; }
+      case 'dest': sub.k = d.k; sub.ids = []; break; case 'pickm': if (sub.ids.includes(n)) sub.ids = sub.ids.filter(i => i !== n); else if (sub.ids.length < 5) sub.ids.push(n); else toast('1隊は5体まで'); break;
+      case 'auto': { sub.ids = []; for (const q of Sim.tripReady(S).filter(q => !q.follow).sort((a, b) => Sim.might(b) - Sim.might(a))) if (sub.ids.length < 5 && Sim.tripOdds(sub.k, S.units.filter(v => sub.ids.includes(v.id))) < 1) sub.ids.push(q.id); break; }
+      case 'go': if (act(Sim.sendTrip(S, sub.k, sub.ids))) { sub.k = null; Sound.play('place'); } break;
+      default: return false;
+    }
+    draw(true); return true;
   }
   function situation() {
     const A = Sim.pull(S), R = Sim.rates(S), row = (n, v, m, t) => `<span>${n}</span><i class="bar"><i style="width:${Math.min(100, v / m * 100)}%"></i></i><span>${t}</span>`;
@@ -79,13 +112,13 @@
       const e = S.ents[sel.id]; k = 'door'; n = '入口の門'; s = `<p id="ihp"></p><p>狭いほど一度に入れる人数と来客が減る。閉じれば客は帰り、軍は門を壊しにくる。中の者は閉じ込められる。</p>`;
       const full = e.hp >= Sim.gateMax(e); b = btn('gate', e.closed ? '開く' : '閉鎖する', 'primary') + [1, 2, 3].map(w => btn('width', '幅' + w, '', `data-n="${w}" ${e.w === w ? 'disabled' : ''}`)).join('') + (full && e.lv >= 4 ? '' : btn('fix', full ? `門を強化 ${Sim.gateUp(e)}G` : '門を修理'));
     } else if (u) {
-      const d = D.MON[u.k]; k = u.skin || u.k; n = `${u.lead ? '主・' : ''}${d.name} Lv${u.lv}`; s = `<p id="ihp"></p><p>攻撃${Math.round(u.st.atk)}　防御${u.st.def}　${d.desc}</p>${traits(d).length ? `<p class="tags">${traits(d).map(t => `<span>${t}</span>`).join('')}</p>` : ''}`; if (u.temp) s += `<p>召喚された魔物。まもなく消える。</p>`; else if (u.side === 'mine' && d.up) s += `<p class="evo">${ic(d.up, 40)}<span>次の姿: <b>${D.MON[d.up].name}</b>${D.MON[d.up].cap > d.cap ? ` (枠${D.MON[d.up].cap})` : ''}<br>${u.lv < Sim.evoLv(u) ? `Lv${Sim.evoLv(u)}で進化できる` : 'いま進化できる'}</span></p>`;
+      const d = D.MON[u.k]; k = u.skin || u.k; n = `${u.lead ? '主・' : ''}${d.name}${u.plus ? '+' + u.plus : ''} Lv${u.lv}`; s = `<p id="ihp"></p><p>攻撃${Math.round(u.st.atk)}　防御${u.st.def}　${d.desc}</p>${traits(d).length ? `<p class="tags">${traits(d).map(t => `<span>${t}</span>`).join('')}</p>` : ''}`; if (u.temp) s += `<p>召喚された魔物。まもなく消える。</p>`; else if (u.side === 'mine' && d.up) s += `<p class="evo">${ic(d.up, 40)}<span>次の姿: <b>${D.MON[d.up].name}</b>${D.MON[d.up].cap > d.cap ? ` (枠${D.MON[d.up].cap})` : ''}<br>${u.lv < Sim.evoLv(u) ? `Lv${Sim.evoLv(u)}で進化できる` : 'いま進化できる'}</span></p>`;
       if (u.side === 'wild') { s += `<p>${u.cow ? '<b>弱っている。今なら従えられる。</b>' : '野生の魔物。体力35%以下まで弱らせると隷属させられる。生かしておけば侵入者とも戦う。'}</p>`; if (u.cow) b = btn('tame', `隷属 魔素${Sim.tameCost(u)}`, 'primary') + btn('doom', 'とどめを刺す'); }
-      else if (!u.temp) b = (d.up && !u.down && u.lv >= Sim.evoLv(u) ? btn('evolve', `進化 ${Sim.evoCost(u)}G`, 'primary') : '') + (u.down ? '' : btn('move', moving ? '移動先をタップ' : '持ち場を変える', 'primary') + btn('follow', u.follow ? '持ち場へ戻す' : '魔王に随伴')) + btn('sell', `解雇 +${Sim.refund(S, { paid: u.paid || 0, born: u.born })}G`);
+      else if (!u.temp) b = (S.tut || u.down ? '' : btn('open', '贈る', '', 'data-k="gift"') + btn('open', '合体', '', 'data-k="fuse"')) + (d.up && !u.down && u.lv >= Sim.evoLv(u) ? btn('evolve', `進化 ${Sim.evoCost(u)}G`, 'primary') : '') + (u.down ? '' : btn('move', moving ? '移動先をタップ' : '持ち場を変える', 'primary') + btn('follow', u.follow ? '持ち場へ戻す' : '魔王に随伴')) + btn('sell', `解雇 +${Sim.refund(S, { paid: u.paid || 0, born: u.born })}G`);
     } else {
       const o = S.objs[sel.id], d = D.OBJ[o.k], p = Sim.objPower(o); k = o.k; n = o.k === 'chest' ? D.CHEST.name[o.lv - 1] : d.name; if (d.tab !== 'wild' && o.k !== 'chest') n += ` Lv${o.lv}`;
       s = `<p>${d.dmg ? `威力${Math.round(d.dmg * p * (1 + .18 * Sim.perk(S, 'trap')))}${o.k === 'swamp' ? '/秒' : ''}。` : ''}${d.desc}</p>`; if (o.k === 'door') s += '<p id="ihp"></p>';
-      if (o.k === 'chest') s += `<p>中身 ${D.CHEST.loot[o.lv - 1]}G　集客力 ${D.CHEST.pull[o.lv - 1]}</p>`; if (o.k === 'grave') s += `<p>亡骸 ${S.corpses}/5</p>`;
+      if (o.k === 'chest') s += `<p>中身 ${D.CHEST.loot[o.lv - 1]}G　集客力 ${D.CHEST.pull[o.lv - 1]}</p>`; if (d.charm) s += `<p>この場所での魔力 +${Math.round(Sim.charmOf(S, sel.id))}　城全体 ${Sim.charm(S)}</p>`; if (o.k === 'grave') s += `<p>亡骸 ${S.corpses}/5</p>`;
       if (o.k === 'den') { const l = S.lairs[o.lair]; n = l.name; s = `<p>${l.state === 'owned' ? 'あなたの支配下。時とともに魔物が生まれる。' : '主を隷属させるか倒せば巣が手に入る。残しておけば、迷い込んだ冒険者と戦わせることもできる。'}</p>`; }
       if (o.k === 'prison') s += S.prisoners.length ? S.prisoners.map((q, i) => `<div class="cap">${ic(q.k, 38)}<b>${D.HERO[q.k].name}</b><div class="row">${btn('ransom', '身代金', '', `data-n="${i}"`)}${btn('corrupt', `堕とす 魔素${Sim.corruptCost(S)}`, '', `data-n="${i}"`)}</div></div>`).join('') : `<p>捕虜はいない。${S.policy !== 'capture' ? '「情勢」で方針を捕獲にしよう。' : ''}</p>`;
       if (d.tab !== 'wild') b = (o.lv < 3 ? btn('up', `${o.k === 'chest' ? '豪華にする' : '強化'} ${Sim.upCost(o)}G`, 'primary') : '') + btn('sell', `売却 +${Sim.refund(S, o)}G`);
@@ -121,7 +154,8 @@
   panel.addEventListener('pointerdown', () => touching = true); for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => setTimeout(() => touching = false, 60));
   panel.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || !S) return; const d = b.dataset, i = sel?.id, en = S.ents[i]; touching = false;
-    if (d.tab) { tab = d.tab; shut = false; sel = moving = null; if (tab === 'info' || (tab === 'work' ? !['look', 'dig', 'fill'].includes(tool) : (D.MON[tool] ? 'mon' : D.OBJ[tool]?.tab) !== tab)) tool = 'look'; return draw(true); }
+    if (d.act && (sub || d.act === 'open') && d.act !== 'shut' && subact(d) !== false) return;
+    if (d.tab) { sub = null; tab = d.tab; shut = false; sel = moving = null; if (tab === 'info' || (tab === 'work' ? !['look', 'dig', 'fill'].includes(tool) : (D.MON[tool] ? 'mon' : D.OBJ[tool]?.tab) !== tab)) tool = 'look'; return draw(true); }
     if (d.fam) { fam = d.fam; if (D.MON[tool]) tool = 'look'; return draw(true); }
     if (d.tool) return pickTool(d.tool);
     const u = sel?.t === 'mon' && S.units.find(q => q.id === i);
@@ -164,7 +198,7 @@
       a => { S = null; if (a === 'cont') { enter(Sim.load(saved)); persist(); } else if (a === 'new') freeWorld(); else title(); });
   }
   function help(back) {
-    open(`<div class="sheet"><h2>遊び方</h2><ul><li><b>時間は流れ続ける。</b>「停止」中も建築と指示はできる。</li><li><b>掘る</b>: なぞった岩をインプが掘る。1マス${D.DIG}G。鉱脈は金、青い結晶は魔素、赤い宝石は大金になる。</li><li><b>来訪者</b>: 殺すほど危険度が上がり、討伐隊、王国軍、英雄が来る。豪華な宝箱と名声は冒険者を呼ぶ。金を貯めこむと盗賊が、平穏なら商人が来る。</li><li><b>魔素</b>: 侵入者が迷宮にいるだけで湧く。すぐ倒さず歩かせるのも手だ。</li><li><b>入口</b>: 門をタップして幅を変えるか閉鎖する。</li><li><b>逃走</b>: 弱った敵は入口へ逃げるか転移する。呪縛陣と封魔柱で防げる。</li><li><b>天然ダンジョン</b>: 魔物を弱らせて隷属させるか、生かしたまま冒険者とぶつけるか。主を従えれば巣が手に入る。</li><li><b>魔物の系統</b>: 10系統60種。育てた魔物をタップして「進化」させると、同じ系統の上位種になる。野生にも上位種が混じる。</li><li><b>敗北</b>: 玉座の魔王核が壊れると終わり。覇業は4つあり、どの道を目指してもいい。</li><li><b>移動</b>: 左下のスティックで魔王が動く。マウスなら床をクリック。</li><li><b>攻撃</b>: 右下の「攻撃」ボタンで、向いている方向をなぎ払う。押し続けると連続で攻撃する。キーボードはJキー(マウスの方を向く)。</li><li><b>建設パネル</b>: 右上の×で閉じ、「建設」ボタンで開く。</li><li><b>地図</b>: 1本指のドラッグ、2本指、または右上の全体図で動かす。キーボードは矢印/WASDで魔王、1〜5で魔法、スペースで停止。</li></ul><div class="row"><button class="primary" data-a="ok">わかった</button></div></div>`, () => { close(); back?.(); });
+    open(`<div class="sheet"><h2>遊び方</h2><ul><li><b>時間は流れ続ける。</b>「停止」中も建築と指示はできる。</li><li><b>掘る</b>: なぞった岩をインプが掘る。1マス${D.DIG}G。鉱脈は金、青い結晶は魔素、赤い宝石は大金になる。</li><li><b>来訪者</b>: 殺すほど危険度が上がり、討伐隊、王国軍、英雄が来る。豪華な宝箱と名声は冒険者を呼ぶ。金を貯めこむと盗賊が、平穏なら商人が来る。</li><li><b>魔素</b>: 侵入者が迷宮にいるだけで湧く。すぐ倒さず歩かせるのも手だ。</li><li><b>入口</b>: 門をタップして幅を変えるか閉鎖する。</li><li><b>逃走</b>: 弱った敵は入口へ逃げるか転移する。呪縛陣と封魔柱で防げる。</li><li><b>天然ダンジョン</b>: 魔物を弱らせて隷属させるか、生かしたまま冒険者とぶつけるか。主を従えれば巣が手に入る。</li><li><b>魔物の系統</b>: 10系統60種。育てた魔物をタップして「進化」させると、同じ系統の上位種になる。野生にも上位種が混じる。</li><li><b>城の魔力</b>: 燭台やガーゴイル像などの調度を飾ると魔物が志願してくる。違う種類を近くに並べるほど効果が高い。</li><li><b>贈り物・合体・探検</b>: 好物を贈ると強く育ち、2体を合体させると新種が生まれることもある。留守番の魔物は探検に出して稼ごう。</li><li><b>敗北</b>: 玉座の魔王核が壊れると終わり。覇業は4つあり、どの道を目指してもいい。</li><li><b>移動</b>: 左下のスティックで魔王が動く。マウスなら床をクリック。</li><li><b>攻撃</b>: 右下の「攻撃」ボタンで、向いている方向をなぎ払う。押し続けると連続で攻撃する。キーボードはJキー(マウスの方を向く)。</li><li><b>建設パネル</b>: 右上の×で閉じ、「建設」ボタンで開く。</li><li><b>地図</b>: 1本指のドラッグ、2本指、または右上の全体図で動かす。キーボードは矢印/WASDで魔王、1〜5で魔法、スペースで停止。</li></ul><div class="row"><button class="primary" data-a="ok">わかった</button></div></div>`, () => { close(); back?.(); });
   }
   function menu() {
     if (!S) return; persist();
@@ -289,6 +323,8 @@
       case 'fill': case 'place': spark(e.x, e.y, 8, '#e9dfc9'); snd('place', e); break; case 'gate': spark(e.x, e.y, 14, '#c9ced1'); Sound.play('gate'); break;
       case 'up': case 'mlevel': ring(e.x, e.y, .7, '#ffd24a'); if (e.t === 'mlevel') pop(e.x, e.y, 'Lv UP', '#ffd24a', 1); snd('up', e); break;
       case 'tame': ring(e.x, e.y, 1.4, '#d8202a', .8, 1); spark(e.x, e.y, 24, '#ff5a3c'); pop(e.x, e.y, '隷属', '#ff9a7a', 1); Sound.play('level'); break; case 'cow': pop(e.x, e.y - .2, '弱った', '#ffd24a', 1); break;
+      case 'guest': snd('up', { x: S.king.x, y: S.king.y }); break; case 'gold2': ring(e.x, e.y, 1.4, '#ffd24a', .8, 1); Sound.play('gold'); break;
+      case 'love': pop(e.x, e.y - .3, e.f > 1 ? '大好物' : 'うれしい', '#ff9ac0', 1); spark(e.x, e.y, 8 * e.f, '#ff9ac0'); snd('gold', e); break; case 'fuse': ring(e.x, e.y, 2, '#d86ae0', 1, 1); spark(e.x, e.y, 40, '#f0b8ff', 3.5); banner('合体'); Sound.play('level'); break;
       case 'evolve': ring(e.x, e.y, 1.6, '#ffd24a', .9, 1); spark(e.x, e.y, 30, '#ffe9a0', 3); pop(e.x, e.y - .3, '進化', '#ffd24a', 1); Sound.play('level'); break; case 'call': ring(e.x, e.y, 1.1, '#b98ad8', .6, 1); snd('up', e); break;
       case 'found': banner('天然ダンジョンを発見'); ring(e.x, e.y, 5, '#ffd24a', 1.2); Sound.play('level'); break;
       case 'gold': pop(e.x, e.y, `+${e.n}G`, '#ffd24a', 1); snd('gold', e); break; case 'pop': pop(e.x, e.y, e.m, '#cfe9ee', 1); break;

@@ -27,6 +27,9 @@ function think(S, o) {
   }
   if (S.gold > 700) for (const i in S.objs) if (['chest', 'nest', 'spike', 'flame', 'chain'].includes(S.objs[i].k)) Sim.upgrade(S, +i);
   for (const u of S.units) if (u.side === 'mine' && !u.temp && D.MON[u.k].up && u.lv >= Sim.evoLv(u) && S.gold > Sim.evoCost(u) + 60) Sim.evolve(S, u.id);
+  while (S.guests.length && !Sim.hire(S, 0)); if (S.gold > 150 && Sim.charm(S) < 60) for (const k of ['ritual', 'gargoyle', 'candle']) if (Sim.unlocked(S, k) && Sim.count(S, k) < 2) { room(k); break; }
+  if (!S.foes.length && S.units.length > 9) for (const k of Object.keys(D.TRIP).reverse()) { const t = Sim.tripReady(S).slice(-5); if (Sim.tripOdds(k, t) > .7 && !Sim.sendTrip(S, k, t.map(u => u.id))) break; }
+  for (const u of Sim.mine(S)) if (S.gold > 300 && u.lv < 4 && !u.down) { Sim.gift(S, u.id, Sim.favOf(u)); break; }
   for (const u of S.units) if (u.cow && !Sim.tame(S, u.id)) break;
   const l = S.lairs.find(l => l.state === 'wild'), foe = S.foes.filter(f => f.y > 3 && !f.st.trade).sort((a, b) => Sim.dist(a, S.king) - Sim.dist(b, S.king))[0], k = S.king;
   if (S.units.length) Sim.rally(S, !foe && !!l && k.hp > k.max * .5);

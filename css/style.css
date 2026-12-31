@@ -60,6 +60,7 @@ button:disabled{opacity:.45;cursor:default}
 .card.poor em{color:var(--red)}
 .card.on{background:var(--ink);color:#fff}.card.on em{color:var(--gold)}
 .card:disabled canvas{filter:grayscale(1)}
+.sect.cap{border:0;padding:9px 11px}.sect.cap p{grid-column:2;margin:0}.sect.cap canvas{grid-row:span 2}.sect .evo{display:flex;align-items:center;gap:8px}.sect .evo canvas{flex:none}.sect .row .primary{background:var(--red);color:#fff}.sect .row button{min-height:44px}.sect button:disabled{opacity:.45}
 .info{flex:1;overflow:auto;background:#fffaf0;border-radius:12px;padding:12px}
 .info h2{font-size:21px}.info canvas{float:right}
 .info p{margin:6px 0}

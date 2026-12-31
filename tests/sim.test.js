@@ -56,7 +56,7 @@ test('掘るには1マスごとに金がかかり、金欠でも金鉱は掘れ�
   S.tiles[at(49, 7)] = T.GOLD; Sim.job(S, 'dig', at(49, 7)); go(S, 25); assert.equal(S.tiles[at(49, 7)], T.FLOOR); assert.equal(S.tiles[at(47, 7)], T.FLOOR, '採れた金で続きを掘る'); assert.ok(S.gold > 0);
 });
 test('魔物: 10系統60種があり、上位ほど強く、最後まで進化できる', () => {
-  assert.equal(Object.keys(D.KIN).length, 10); assert.deepEqual(D.KIN.goblin.list.map(m => m[1]), ['ゴブリン', 'ハイゴブリン', '魔導ゴブリン', 'ゴブリンジェネラル', 'ゴブリンキング', 'ゴブリンロード']); const names = Object.values(D.MON).map(m => m.name); assert.equal(new Set(names).size, 61);
+  assert.equal(Object.keys(D.KIN).length, 10); assert.deepEqual(D.KIN.goblin.list.map(m => m[1]), ['ゴブリン', 'ハイゴブリン', '魔導ゴブリン', 'ゴブリンジェネラル', 'ゴブリンキング', 'ゴブリンロード']); const names = Object.values(D.MON).map(m => m.name); assert.equal(new Set(names).size, 69);
   for (const f in D.KIN) { const l = D.KIN[f].list; assert.equal(l.length, 6, f); for (let i = 1; i < 6; i++) { const a = D.MON[l[i - 1][0]], b = D.MON[l[i][0]]; assert.ok(b.cost > a.cost && b.lv > a.lv && (b.hp > a.hp || b.atk > a.atk || b.heal), l[i][0]); } const lo = D.MON[l[0][0]], hi = D.MON[l[5][0]]; assert.ok(hi.hp > lo.hp * 4 && hi.atk > lo.atk * 3, f); for (const m of l) for (const q of [D.MON[m[0]].call, D.MON[m[0]].split]) if (q) assert.ok(D.MON[q.k]); }
   for (const f in D.KIN) { const S = mk(15); S.gold = 1e6; S.king.perks.cap = 9; const l = D.KIN[f].list; S.king.lv = l[0][3]; assert.equal(Sim.place(S, l[0][0], at(48, 7)), null); const u = S.units.at(-1); assert.match(Sim.evolve(S, u.id), /Lv3/); for (let i = 1; i < 6; i++) { u.lv = 12; const g = S.gold; assert.equal(Sim.evolve(S, u.id), null); assert.equal(u.k, l[i][0]); assert.ok(S.gold < g); } assert.match(Sim.evolve(S, u.id), /これ以上/); assert.equal(Sim.load(Sim.save(S)).units.at(-1).st.name, l[5][1]); }
 });
@@ -66,6 +66,24 @@ test('魔物の特性: 毒・鈍足・号令・召喚・分裂・蘇生・回復
   const a = duel('goblin', 5), b = duel('goblin', 5, { pre: S => { const q = { ...a.u, id: 5e5 + 1, k: 'goblinlord', x: 48, y: 9.5, home: at(48, 9), cd: 1e9, scd: 1e9, hp: 500, max: 500 }; q.st = Sim.monStat(S, q); S.units.push(q); } }); assert.ok(1e5 - b.f.hp > (1e5 - a.f.hp) * 1.15, '号令');
   assert.equal(duel('kingslime', 2, { cd: 0, pre: (S, u) => u.hp = 1 }).S.units.filter(u => u.temp).length, 3); const r = duel('skelknight', 1, { cd: 0, pre: (S, u) => u.hp = 1 }); assert.ok(r.u.risen && r.u.hp > 0);
   assert.ok(duel('vampire', 3, { pre: (S, u) => u.hp = 50 }).u.hp > 60); assert.ok(duel('emperorslime', 3, { pre: (S, u) => u.hp = 50 }).u.hp > 90); const h = duel('orcshaman', 5, { pre: (S, u) => u.hp = 60 }); assert.ok(h.u.hp > 80);
+});
+test('城の魔力: 調度は違う種類を並べると映え、志願者を迎えられる', () => {
+  const S = mk(21); S.gold = 9999; S.king.lv = 8; for (let y = 10; y < 14; y++) for (let x = 40; x < 48; x++) S.tiles[at(x, y)] = S.seen[at(x, y)] = 1; for (let x = 44; x < 49; x++) S.tiles[at(x, 9)] = 1; S.fields.clear(); const put = (k, x) => assert.equal(Sim.place(S, k, at(x, 11)), null);
+  assert.equal(Sim.charm(S), 0); go(S, 60); assert.equal(S.guests.length, 0, '調度がなければ来ない'); put('candle', 41); assert.equal(Sim.charm(S), 6); put('candle', 42); assert.equal(Sim.charm(S), 12); put('gargoyle', 43); assert.ok(Sim.charm(S) > 24); go(S, 260); assert.ok(S.guests.length > 0);
+  const n = Sim.mine(S).length, g = S.gold, fee = S.guests[0].fee; assert.equal(Sim.hire(S, 0), null); assert.equal(Sim.mine(S).length, n + 1); assert.equal(S.gold, g - fee);
+});
+test('贈り物と合体: 好物は2倍、1日3回まで。相性で新種、ほかは力を受け継ぐ', () => {
+  const S = mk(22); S.gold = 99999; S.king.lv = 30; S.king.perks.cap = 15; const put = (k, y) => { assert.equal(Sim.place(S, k, at(48, y)), null); return S.units.at(-1); };
+  const a = put('goblin', 6), b = put('direwolf', 7), hp = a.max; S.bag.axe = 1; let g = S.gold; assert.equal(Sim.gift(S, a.id, 'axe'), null); assert.equal(S.gold, g); assert.equal(a.love, 12); assert.ok(a.max > hp); Sim.gift(S, a.id, 'meat'); assert.equal(a.love, 18); Sim.gift(S, a.id, 'meat'); assert.match(Sim.gift(S, a.id, 'meat'), /満足/); S.day++; assert.equal(Sim.gift(S, a.id, 'meat'), null);
+  a.lv = 4; b.lv = 3; assert.equal(Sim.fusePlan(S, a.id, b.id).hint, 'gobrider'); b.lv = 4; assert.equal(Sim.fuse(S, a.id, b.id), null); assert.equal(a.k, 'gobrider'); assert.ok(!S.units.includes(b)); assert.equal(Sim.load(Sim.save(S)).units.find(u => u.id === a.id).max, a.max);
+  const c = put('orc', 7), d = put('orc', 9); const atk = c.st.atk; assert.match(Sim.fuse(S, c.id, d.id), /Lv3/); d.lv = 3; assert.equal(Sim.fuse(S, c.id, d.id), null); assert.equal(c.plus, 1); assert.ok(c.st.atk > atk); Sim.sellMon(S, c.id); Sim.sellMon(S, a.id);
+  for (const [x, y, k] of D.FUSE) { assert.ok(D.KIN[x] && D.KIN[y] && D.MON[k]); const p = Object.assign(put(D.KIN[x].list[0][0], 7), { lv: 5 }), q = Object.assign(put(D.KIN[y].list[0][0], 9), { lv: 5 }); assert.equal(Sim.fusePlan(S, q.id, p.id).k, k); assert.equal(Sim.fuse(S, p.id, q.id), null); assert.equal(p.k, k); assert.ok(D.GIFT[Sim.favOf(p)]); Sim.sellMon(S, p.id); }
+});
+test('探検: 出ている間は枠を使い、成功すると金と品、失敗すると傷ついて戻る', () => {
+  const S = mk(23); S.gold = 9999; S.king.lv = 30; S.king.perks.cap = 9; S.danger = 0; for (const y of [6, 7, 9]) assert.equal(Sim.place(S, 'goblingeneral', at(48, y)), null); const ids = S.units.filter(u => u.side === 'mine').map(u => u.id), used = Sim.capUsed(S);
+  assert.match(Sim.sendTrip(S, 'hill', []), /選ぼう/); assert.equal(Sim.sendTrip(S, 'hill', ids), null); assert.equal(Sim.mine(S).length, 0); assert.equal(Sim.capUsed(S), used); assert.match(Sim.sendTrip(S, 'hill', ids), /探検中/); let Q = Sim.load(Sim.save(S)); assert.ok(Q.trips[0].team[0].st.hp > 0);
+  const g = Q.gold; go(Q, 50); assert.equal(Q.trips.length, 0); assert.equal(Sim.mine(Q).length, 3); assert.ok(Q.gold > g && Object.values(Q.bag).reduce((a, b) => a + b, 0) === 1); assert.ok(Sim.mine(Q).every(u => u.xp > 0 || u.lv > 1)); go(Q, 15); assert.ok(Sim.mine(Q).every(u => Math.hypot(u.x - u.home % W, u.y - (u.home / W | 0)) < .5), '持ち場へ戻る');
+  assert.equal(Sim.sendTrip(Q, 'hill', ids), null); Q.trips[0].odds = 0; go(Q, 46); assert.equal(Sim.mine(Q).length, 3); assert.ok(Sim.mine(Q).every(u => u.hp < u.max * .5));
 });
 test('魔王はボタンを押したときだけ、向いている方向を攻撃する', () => {
   const mkv = () => { const S = mk(13); S.tiles[at(47, 11)] = S.tiles[at(49, 11)] = T.FLOOR; for (const x of [47, 49]) { const f = { hero: 1, id: x, k: 'villager', g: 0, role: 'loot', e: 0, lv: 0, x, y: 12, cd: 99, stun: 99, slow: 0, loot: 0, busy: 0, pat: 99, face: 1 }; f.st = Sim.monStat ? { ...D.HERO.villager } : 0; f.hp = f.max = 500; S.foes.push(f); } S.king.x = 48; S.king.y = 12; return S; };

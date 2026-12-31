@@ -68,7 +68,7 @@ const Sim = (() => {
   function localFloor(tiles, c, R) { const q = [c], d = new Map([[c, 0]]); for (let h = 0; h < q.length; h++) { const { x, y } = pos(q[h]); if (d.get(q[h]) >= R) continue; for (const [a, b] of N4) { const n = at(x + a, y + b); if (inb(x + a, y + b) && tiles[n] === T.FLOOR && !d.has(n)) { d.set(n, d.get(q[h]) + 1); q.push(n); } } } return q; }
   function init(S) {
     for (const [k, v] of [['fx', []], ['fields', new Map()], ['ver', 1], ['shots', []], ['dirty', []]]) Object.defineProperty(S, k, { value: v, writable: true, configurable: true, enumerable: false });
-    return S;
+    S.bag ||= {}; S.trips ||= []; S.guests ||= []; S.guestT ??= 40; return S;
   }
   const save = S => JSON.stringify(S, (k, v) => k === 'st' || k === 'to' || k === 'inp' ? undefined : v);
   function load(txt) {
@@ -78,7 +78,7 @@ const Sim = (() => {
         const Q = create(S.diff, S.seed); Q.king.lv = S.king.lv | 0 || 1; Q.king.xp = 0; for (const k in S.king.perks) if (D.PERK[k]) Q.king.perks[k] = S.king.perks[k]; Q.pend = S.pend | 0; Q.gold += Math.min(1500, S.gold | 0); Q.core = coreMax(Q); Q.king.hp = Q.king.max = kingStat(Q).hp; say(Q, '以前の魔王の力を受け継いだ'); return Q;
       }
       if (!S || S.v !== 2 || !Array.isArray(S.tiles) || S.tiles.length !== N || S.seen?.length !== N || !D.DIFF[S.diff] || !S.king || !['units', 'foes', 'imps', 'ents', 'lairs', 'wait', 'incoming', 'prisoners'].every(k => Array.isArray(S[k]))) return null;
-      init(S); for (const u of S.units) u.st = monStat(S, u); for (const f of S.foes) f.st = foeStat(S, f); for (const u of [...S.units, ...S.foes]) delete u.ox, delete u.oy; return S;
+      init(S); for (const u of S.units) u.st = monStat(S, u); for (const q of S.trips) for (const u of q.team) u.st = monStat(S, u); for (const f of S.foes) f.st = foeStat(S, f); for (const u of [...S.units, ...S.foes]) delete u.ox, delete u.oy; return S;
     } catch { return null; }
   }
   const changed = (S, i) => { S.ver++; S.fields.clear(); if (i != null) S.dirty.push(i); };
@@ -97,10 +97,11 @@ const Sim = (() => {
   const needLv = (S, k) => { const d = D.MON[k], l = owned(S).find(l => D.MON[l.k].fam === d.fam); return !l ? d.lv : d.rank <= D.MON[l.k].rank ? 1 : d.lv - 4; };
   const unlocked = (S, k) => D.MON[k] ? !D.MON[k].hide && S.king.lv >= needLv(S, k) : S.king.lv >= D.OBJ[k].lv;
   const cap = S => Math.min(60, objs(S, 'nest').reduce((n, o) => n + 1 + 2 * o.lv, 5 + 2 * perk(S, 'cap') + 3 * owned(S).length));
-  const capUsed = S => mine(S).reduce((n, m) => n + D.MON[m.k].cap, 0);
+  const away = S => S.trips.flatMap(q => q.team), staff = S => [...mine(S), ...away(S)]; // 探検中の魔物も枠と維持費に数える
+  const capUsed = S => staff(S).reduce((n, m) => n + D.MON[m.k].cap, 0);
   const coreMax = S => 500 + 120 * perk(S, 'core');
   const manaMax = S => objs(S, 'altar').reduce((n, o) => n + 20 * o.lv, D.KING.mana + 30 * perk(S, 'mana'));
-  const upkeep = S => Math.round(mine(S).reduce((n, m) => n + D.MON[m.k].cost * .07, 0));
+  const upkeep = S => Math.round(staff(S).reduce((n, m) => n + D.MON[m.k].cost * .07, 0));
   const jail = S => objs(S, 'prison').reduce((n, o) => n + 3 * o.lv, 0);
   const xpNeed = lv => 14 + 12 * lv;
   const tier = S => D.TIER.findLast(t => S.danger >= t[0]);
@@ -109,8 +110,8 @@ const Sim = (() => {
     let n = Math.min(60, S.fame * .3); for (const o of objs(S, 'chest')) n += D.CHEST.pull[o.lv - 1]; for (const l of S.lairs) if (l.state === 'wild') n += 8; return n;
   }
   const monStat = (S, m) => {
-    const b = D.MON[m.k], ld = m.lead ? (b.rank > 1 ? 1.1 : 1.5) : 1, g = (1 + .2 * (m.lv - 1)) * ld, my = m.side === 'mine';
-    return { ...b, hp: Math.round(b.hp * g * (my ? 1 + .15 * perk(S, 'mhp') : 1)), atk: b.atk * (1 + .2 * (m.lv - 1)) * (ld > 1.1 ? 1.2 : 1) * (my ? 1 + .12 * perk(S, 'matk') : .8) };
+    const b = D.MON[m.k], ld = m.lead ? (b.rank > 1 ? 1.1 : 1.5) : 1, g = (1 + .2 * (m.lv - 1)) * ld, my = m.side === 'mine', gr = my ? (1 + .002 * (m.love || 0)) * (1 + .08 * (m.plus || 0)) : 1; // なつき度と合体の強化
+    return { ...b, hp: Math.round(b.hp * g * gr * (my ? 1 + .15 * perk(S, 'mhp') : 1)), atk: b.atk * gr * (1 + .2 * (m.lv - 1)) * (ld > 1.1 ? 1.2 : 1) * (my ? 1 + .12 * perk(S, 'matk') : .8) };
   };
   const kingStat = S => { const b = D.KING, g = 1 + .1 * (S.king.lv - 1), q = 1 + .12 * perk(S, 'kspd'); return { ...b, hp: Math.round(b.hp * g * (1 + .25 * perk(S, 'khp'))), atk: b.atk * g * (1 + .3 * perk(S, 'katk')), spd: b.spd * q, rate: b.rate / q }; };
   const foeStat = (S, f) => { const b = D.HERO[f.k], df = D.DIFF[S.diff], g = 1 + f.lv * .016; return { ...b, hp: Math.round(b.hp * df.hp * g), atk: b.atk * df.atk * (1 + f.lv * .009) * (f.rage ? 1.35 : 1) }; };
@@ -232,6 +233,59 @@ const Sim = (() => {
     const u = S.units.find(q => q.id === id && q.side === 'mine' && !q.temp), k = u && D.MON[u.k].up; if (!k) return 'これ以上は進化しない'; if (u.down) return '蘇生を待とう'; if (u.lv < evoLv(u)) return `Lv${evoLv(u)}になると進化できる`;
     if (capUsed(S) + D.MON[k].cap - D.MON[u.k].cap > cap(S)) return '魔物枠が足りない。巣穴を増やそう'; const c = evoCost(u), e = pay(S, c); if (e) return e;
     const was = D.MON[u.k].name; u.k = k; u.lv = Math.max(1, u.lv - 3); u.xp = 0; u.paid = (u.paid || 0) + c; u.st = monStat(S, u); u.hp = u.max = u.st.hp; S.stats.evolved = (S.stats.evolved || 0) + 1; emit(S, 'evolve', { x: u.x, y: u.y }); say(S, `${was}が${D.MON[k].name}に進化した`); return null;
+  }
+  // ---------- 魔王城の暮らし: 魔力・志願者・贈り物・合体・探検 ----------
+  // 調度は近く(2マス以内)に違う種類があるほど映える。1種ごとに+25%、3種まで
+  function charmOf(S, i) { const o = S.objs[i], d = D.OBJ[o.k], p = pos(+i), kinds = new Set(); if (!d.charm) return 0; for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) if (inb(p.x + x, p.y + y)) { const q = S.objs[at(p.x + x, p.y + y)]; if (q && q.k !== o.k && D.OBJ[q.k].charm) kinds.add(q.k); } return d.charm * objPower(o) * (1 + .25 * Math.min(3, kinds.size)); }
+  const charm = S => { let n = 0; for (const i in S.objs) if (D.OBJ[S.objs[i].k].charm && S.seen[i]) n += charmOf(S, i); return Math.round(n); };
+  const guestEvery = c => 45 + 150 / (1 + c / 40);
+  function invite(S, c, free) { // 志願者をひとり選ぶ。魔力が高いほど格上が来る
+    const top = S.king.lv + 1 + c / 30, pool = Object.values(D.KIN).flatMap(f => f.list.map(m => m[0])).filter(k => D.MON[k].lv <= top && D.MON[k].lv >= top - 12); if (!pool.length || S.guests.length >= 3) return null;
+    const k = pick(pool), g = { k, lv: 1 + Math.floor(Math.random() * (1 + Math.min(4, c / 40))), fee: free ? 0 : Math.round(D.MON[k].cost * .6), t: 150 }; S.guests.push(g); return g;
+  }
+  function hire(S, n) {
+    const g = S.guests[n]; if (!g) return 'もう帰ってしまった'; if (capUsed(S) + D.MON[g.k].cap > cap(S)) return '魔物枠が足りない。巣穴を増やそう'; const i = freeSpot(S); if (i == null) return '置き場所がない'; const e = pay(S, g.fee); if (e) return e;
+    S.guests.splice(n, 1); addUnit(S, g.k, 'mine', i, { lv: g.lv, paid: g.fee, love: 10 }); S.stats.hired = (S.stats.hired || 0) + 1; emit(S, 'place', pos(i)); say(S, `${D.MON[g.k].name}が配下に加わった`); return null;
+  }
+  const favOf = u => D.FAV[u.k] || D.FAV[D.MON[u.k].kin || D.MON[u.k].fam], fedLeft = (S, u) => u.fedDay === S.day ? 3 - u.fed : 3;
+  const own = (S, id) => S.units.find(u => u.id === id && u.side === 'mine' && !u.temp);
+  function restat(S, u) { const o = u.max; u.st = monStat(S, u); u.max = u.st.hp; u.hp = Math.min(u.max, u.hp + Math.max(0, u.max - o)); }
+  function gift(S, id, k) {
+    const u = own(S, id); if (!u) return 'もういない'; if (u.down) return '蘇生を待とう'; if (!fedLeft(S, u)) return '今日はもう満足している'; if (S.bag[k] > 0) S.bag[k]--; else { const e = pay(S, D.GIFT[k].cost); if (e) return e; }
+    u.fed = 4 - fedLeft(S, u); u.fedDay = S.day; const f = favOf(u) === k ? 2 : 1; u.love = Math.min(100, (u.love || 0) + 6 * f); gainXp(S, u, 14 * f); restat(S, u); emit(S, 'love', { x: u.x, y: u.y, f }); return null;
+  }
+  // 合体: 相性のよい系統なら新種に、そうでなければ土台が相手の力を受け継ぐ
+  function fusePlan(S, a, b) {
+    const A = own(S, a), B = own(S, b); if (!A || !B || A === B) return { err: '相手を選ぼう' }; if (A.down || B.down) return { err: '蘇生を待とう' };
+    const da = D.MON[A.k], db = D.MON[B.k], r = D.FUSE.find(q => q[0] === da.fam && q[1] === db.fam || q[1] === da.fam && q[0] === db.fam);
+    if (r && da.rank <= 4 && db.rank <= 4 && A.lv >= 4 && B.lv >= 4) { const k = r[2], cost = Math.round(D.MON[k].cost * .5); return { k, cost, lv: Math.max(1, Math.round((A.lv + B.lv) / 2) - 3), err: capUsed(S) - da.cap - db.cap + D.MON[k].cap > cap(S) ? '魔物枠が足りない。巣穴を増やそう' : null }; }
+    const hint = r && da.rank <= 4 && db.rank <= 4 ? r[2] : null, cost = Math.round(30 + da.cost * .25);
+    return { plus: 1, hint, cost, err: (A.plus || 0) >= 5 ? '受け継ぎは5回まで' : B.lv < 3 ? '相手がLv3になると合体できる' : db.cost < da.cost * .4 ? '相手の格が低すぎる' : null };
+  }
+  function fuse(S, a, b) {
+    const p = fusePlan(S, a, b); if (p.err) return p.err; const e = pay(S, p.cost); if (e) return e; const A = own(S, a), B = own(S, b); S.units = S.units.filter(u => u !== B); A.paid = (A.paid || 0) + Math.round((B.paid || 0) * .5) + p.cost; A.love = Math.max(A.love || 0, B.love || 0); A.tgt = null;
+    if (p.k) { A.plus = Math.max(A.plus || 0, B.plus || 0); A.k = p.k; A.lv = p.lv; A.xp = 0; delete A.skin; A.st = monStat(S, A); say(S, `合体により${D.MON[p.k].name}が生まれた`, 1); } else { A.plus = (A.plus || 0) + 1; A.st = monStat(S, A); gainXp(S, A, 12 * B.lv); A.st = monStat(S, A); say(S, `${D.MON[A.k].name}が${D.MON[B.k].name}の力を受け継いだ`); }
+    A.hp = A.max = A.st.hp; S.stats.fused = (S.stats.fused || 0) + 1; emit(S, 'fuse', { x: A.x, y: A.y }); return null;
+  }
+  const might = u => Math.sqrt(u.st.hp * u.st.atk), tripOdds = (k, team) => clamp(team.reduce((n, u) => n + might(u), 0) / D.TRIP[k].need * .8, 0, 1);
+  const tripReady = S => mine(S).filter(u => !u.down && !u.tgt && u.hp > u.max * .5);
+  function sendTrip(S, k, ids) {
+    const d = D.TRIP[k]; if (!d || S.king.lv < d.lv) return `魔王Lv${d?.lv}で行ける`; if (S.trips.some(q => q.k === k)) return 'すでに探検中'; if (S.trips.length >= 3) return '同時に出せるのは3隊まで';
+    const team = tripReady(S).filter(u => ids.includes(u.id)); if (!team.length) return '戦っていない魔物を選ぼう'; if (team.length > 5) return '1隊は5体まで';
+    S.units = S.units.filter(u => !team.includes(u)); for (const u of team) { u.follow = 0; u.dot = null; } S.trips.push({ k, team, t: d.t, odds: tripOdds(k, team) }); say(S, `${team.length}体が「${d.name}」へ旅立った`); return null;
+  }
+  function endTrip(S, q) {
+    const d = D.TRIP[q.k], ok = Math.random() < q.odds, got = []; S.trips = S.trips.filter(o => o !== q);
+    for (const u of q.team) { u.x = THR % W; u.y = (THR / W | 0) - 1; S.units.push(u); if (monAtOther(S, u) || spotErrBut(S, u)) { const f = freeSpot(S); if (f != null) u.home = f; } u.st = monStat(S, u); u.max = u.st.hp; u.hp = ok ? Math.min(u.max, u.hp) : Math.max(1, u.max * .2); gainXp(S, u, ok ? d.xp : d.xp * .3); }
+    if (ok) { const g = Math.round(d.gold * rnd(.8, 1.3)); S.gold += g; got.push(g + 'G'); const n = {}; for (let i = 0; i < d.n; i++) { const k = pick(d.items); n[k] = (n[k] || 0) + 1; S.bag[k] = (S.bag[k] || 0) + 1; } for (const k in n) got.push(D.GIFT[k].name + (n[k] > 1 ? '×' + n[k] : '')); if (Math.random() < d.mon) { const v = invite(S, 30, 1); if (v) got.push(`仲間入りを望む${D.MON[v.k].name}`); } S.stats.trips = (S.stats.trips || 0) + 1; }
+    say(S, ok ? `「${d.name}」の探検成功。${got.join('、')}` : `「${d.name}」の探検は失敗。傷ついて帰ってきた`, 1); emit(S, ok ? 'gold2' : 'pop', { ...pos(THR), m: '探検失敗' });
+  }
+  const monAtOther = (S, u) => S.units.some(q => q !== u && q.side === 'mine' && !q.temp && q.home === u.home);
+  const spotErrBut = (S, u) => S.tiles[u.home] !== T.FLOOR || !!S.objs[u.home] || !linked(S, u.home);
+  function stepCastle(S, dt) {
+    for (const q of S.trips.slice()) if ((q.t -= dt) <= 0) endTrip(S, q);
+    if (S.guests.length) { for (const g of S.guests) g.t -= dt; S.guests = S.guests.filter(g => g.t > 0); }
+    if ((S.guestT -= dt) <= 0) { const c = charm(S); S.guestT = c ? guestEvery(c) * rnd(.8, 1.2) : 10; if (c) { const g = invite(S, c); if (g) { say(S, `城の魔力に惹かれ、${D.MON[g.k].name}が志願してきた。「魔物」の志願者から迎えよう`); emit(S, 'guest', {}); } } }
   }
   function rally(S, on) { for (const u of mine(S)) { u.follow = on ? 1 : 0; u.tgt = null; } }
   // 弱った野生の魔物を従える。主を従えると巣ごと手に入る。
@@ -429,7 +483,7 @@ const Sim = (() => {
     S.mana = Math.min(manaMax(S), S.mana + (D.KING.regen + .35 * objs(S, 'altar').reduce((n, o) => n + o.lv, 0) + .12 * S.prisoners.length) * (1 + .25 * perk(S, 'mana')) * dt);
     const open = openEnts(S).length; S.danger = Math.max(Math.min(25, S.day * .4), S.danger - (open ? 5.5 : 9) * dt / D.DAY); S.fame *= 1 - .03 * dt / D.DAY;
     for (const k in S.cds) S.cds[k] = Math.max(0, S.cds[k] - dt);
-    stepArrivals(S, dt); for (const u of S.imps) stepImp(S, u, dt); stepObjs(S, dt); stepLairs(S, dt); stepKing(S, dt);
+    stepArrivals(S, dt); if (!S.tut) stepCastle(S, dt); for (const u of S.imps) stepImp(S, u, dt); stepObjs(S, dt); stepLairs(S, dt); stepKing(S, dt);
     const sides = { foes: S.foes.filter(f => !f.gone && f.hp > 0), mine: S.units.filter(u => u.side === 'mine' && !u.down && u.hp > 0 && !u.rise), wild: S.units.filter(u => u.side === 'wild' && u.hp > 0 && !u.rise) }; if (!S.king.dead) sides.mine.push(S.king);
     for (const u of S.units) if (u.dot) ache(S, u, dt); for (const u of S.foes) if (u.dot) ache(S, u, dt);
     for (const u of S.units.slice()) stepMon(S, u, dt, sides);
@@ -590,7 +644,7 @@ const Sim = (() => {
   function choosePerk(S, k) { if (!S.pend || !perkChoices(S).includes(k)) return; S.king.perks[k] = perk(S, k) + 1; S.pend--; if (k === 'core') S.core += 120; for (const u of S.units) if (u.side === 'mine') { const o = u.max; u.st = monStat(S, u); u.max = u.st.hp; if (!u.down) u.hp += Math.max(0, u.max - o); } }
   const doom = (S, id) => { const u = S.units.find(q => q.id === id && q.side === 'wild'); if (!u?.cow) return 'まず弱らせよう'; u.doom = 1; hurt(S, u, 1e6, S.king, true); S.units = S.units.filter(q => !q.gone); return null; };
 
-  return { T, W, H, N, THR, GATE, INF, at, inb, pos, cell, dist, rng, create, load, save, perk, count, price, unlocked, needLv, evolve, evoLv, evoCost, owned, cap, capUsed, coreMax, manaMax, upkeep, jail, xpNeed, tier, power, pull, rates, monStat, kingStat, objPower, upCost, reviveCost, refund, gateMax, gateUp, tameCost,
+  return { T, W, H, N, THR, GATE, INF, at, inb, pos, cell, dist, rng, create, load, save, perk, count, price, unlocked, charm, charmOf, invite, hire, gift, favOf, fedLeft, fuse, fusePlan, might, tripOdds, tripReady, sendTrip, needLv, evolve, evoLv, evoCost, owned, cap, capUsed, coreMax, manaMax, upkeep, jail, xpNeed, tier, power, pull, rates, monStat, kingStat, objPower, upCost, reviveCost, refund, gateMax, gateUp, tameCost,
     field, route, linked, reserved, monAt, mine, entAt, spotErr, jobErr, job, hireImp, place, moveMon, upgrade, sellObj, sellMon, rally, tame, doom, ransom, corrupt, corruptCost, setWidth, setGate, fixGate, send, step, order, drive, attack, digCost, solid, BODY, cast, perkChoices, choosePerk };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;
