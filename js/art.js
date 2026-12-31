@@ -214,7 +214,7 @@ const Art = (() => {
 
   // p: { t, moving, atk:0..1, face, hurt, stun, rage }
   // ---------- 魔物の絵(js/sprites.js) ----------
-  // 読み込みが済むまでと、絵のない種(インプ・闇堕ち)はベクター描画を使う
+  // 読み込みが済むまではベクター描画を使う
   const PIC = {}, small = new Map();
   function load(done) { if (typeof SPRITES === 'undefined') return done?.(); let n = Object.keys(SPRITES).length; for (const k in SPRITES) { const m = new Image(), [src, l, t, w, h] = SPRITES[k]; m.onload = m.onerror = () => { if (m.naturalWidth) PIC[k] = { m, l, t, w, h }; if (!--n) done?.(); }; m.src = 'data:image/webp;base64,' + src; } }
   function shrink(k, px) { // 表示の大きさに合わせて縮めた絵を使い回す(縮小のざらつきと負荷を防ぐ)
@@ -222,7 +222,7 @@ const Art = (() => {
     const h = Math.min(H, Math.round(Math.exp(q * .16))), w = Math.max(1, Math.round(m.naturalWidth * h / H)); v = document.createElement('canvas'); v.width = w; v.height = h; const g = v.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(m, 0, 0, w, h); small.set(key, v); return v;
   }
   function picture(k, q, atk) {
-    const s = PIC[k], fly = KIN[k][0] === 'bat', soft = KIN[k][0] === 'slime', b = Math.sin(q.t * (soft ? 4 : 2.4)) * (soft ? .035 : .012); c.translate(0, .42 + (fly ? -.12 + Math.sin(q.t * 5) * .04 : 0)); c.rotate(atk * .16);
+    const s = PIC[k], fam = KIN[k]?.[0], fly = fam === 'bat', soft = fam === 'slime', b = Math.sin(q.t * (soft ? 4 : 2.4)) * (soft ? .035 : .012); c.translate(0, .42 + (fly ? -.12 + Math.sin(q.t * 5) * .04 : 0)); c.rotate(atk * .16);
     c.scale((fly ? 1 - Math.abs(Math.sin(q.t * 9)) * .16 : 1 - b) + atk * .05, 1 + b); const T = c.getTransform(); c.drawImage(shrink(k, Math.hypot(T.c, T.d) * s.h), s.l, s.t, s.w, s.h);
   }
   function unit(ctx, k, x, y, s, p = {}) {
@@ -233,7 +233,7 @@ const Art = (() => {
     c.scale(p.face < 0 ? -1 : 1, 1); if (V) { c.translate(0, .42 * (1 - V[1])); c.scale(V[1], V[1]); } if (p.lead && !(V?.[1] > 1.1)) c.scale(1.3, 1.3); c.translate((p.atk || 0) * .12, moving ? -Math.abs(Math.sin(t * 12)) * .05 : 0);
     if (moving) c.rotate(Math.sin(t * 12) * .05);
     const q = { t, step, swing: (p.atk || 0) * 1.3, rage: p.rage };
-    if (V && PIC[k]) picture(k, q, p.atk || 0); else if (k === 'king') king(q); else (HERO[k] ? hero(k, q) : V ? MON[V[0]](q, V[2]) : MON[k](q));
+    if (PIC[k]) picture(k, q, p.atk || 0); else if (k === 'king') king(q); else (HERO[k] ? hero(k, q) : V ? MON[V[0]](q, V[2]) : MON[k](q));
     c.restore(); ow = 1;
   }
 

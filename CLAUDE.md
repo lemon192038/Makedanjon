@@ -2,7 +2,7 @@
 魔王となって広大な地下を開拓し、不定期に来る侵入者に対処する2D見下ろし形のリアルタイム迷宮経営ゲーム。ウェーブ制のタワーディフェンスに戻さないこと(利用者の明示の方針)。ビルド不要、`index.html` を開けば動く。
 
 ## 構成
-- `js/data.js` 数値バランス / `js/sim.js` 規則(DOM非依存) / `js/art.js` 描画 / `js/sprites.js` 魔物の絵(生成物) / `js/sound.js` 効果音 / `js/main.js` 画面・入力・ループ
+- `js/data.js` 数値バランス / `js/sim.js` 規則(DOM非依存) / `js/art.js` 描画 / `js/sprites.js` 魔物・魔王・侵入者の絵(生成物。侵入者は `tools/sprites.py` の `people`) / `js/sound.js` 効果音 / `js/main.js` 画面・入力・ループ
 - `file://` でも動くよう、ES modules ではなく通常の script を順に読み込む。
 
 ## 守ること
