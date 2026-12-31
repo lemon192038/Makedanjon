@@ -371,9 +371,9 @@ const Art = (() => {
     if (PIC[k]) { const m = PIC[k].m, z = s * .94 / Math.max(m.naturalWidth, m.naturalHeight), w = m.naturalWidth * z, h = m.naturalHeight * z; x.imageSmoothingQuality = 'high'; x.drawImage(shrink(k, h), (s - w) / 2, (s - h) / 2, w, h); return; }
     const V = KIN[k], tall = V && (V[2].crown || V[2].hat || V[2].helm || V[2].feather || V[2].flame), big = V ? ({ dragon: V[2].slim ? .48 : .57, minotaur: .6, orc: .74, vampire: .82, wolf: .84 }[V[0]] || .9) * (tall ? .84 : 1) * (.94 + .06 * Math.min(1.2, V[1])) / V[1] : k === 'king' ? .72 : HERO[k]?.s ? .68 : .9;
     if (isUnit(k)) unit(x, k, s / 2, s * (V ? .95 - .42 * big : .54 + (1 - big) * .16), s * big, { t: 1, noShadow: true }); else if (k === 'throne') throne(x, s / 2, s * .64, s * .66, 0, 1);
-    else if (OBJ[k]) obj(x, k, s / 2, s / 2, s * .92, { t: 1 }); else glyph(x, k, s);
+    else if (OBJ[k]) obj(x, k, s / 2, s / 2, s * .92, { t: 1 }); else if (PROP['i_' + k]) { const q = PROP['i_' + k], z = s * .96 / Math.max(q.w, q.h); x.imageSmoothingQuality = 'high'; x.drawImage(shrink('i_' + k, z * q.h, PROP), (s - z * q.w) / 2, (s - z * q.h) / 2, z * q.w, z * q.h); } else glyph(x, k, s);
   }
-  // 道具・魔法のアイコン
+  // 道具・魔法のアイコン(絵の読み込みが済むまでの予備)
   function glyph(ctx, k, s) {
     c = ctx; c.save(); c.translate(s / 2, s / 2); c.scale(s, s);
     if (GF[k]) { c.scale(.92, .92); GF[k](); }
@@ -389,5 +389,5 @@ const Art = (() => {
     if (k === 'heal') { c.beginPath(); c.moveTo(0, .34); c.bezierCurveTo(-.55, -.02, -.28, -.42, 0, -.16); c.bezierCurveTo(.28, -.42, .55, -.02, 0, .34); fs('#b52a4a'); line(0, -.08, 0, .16, '#fff', .05); line(-.12, .04, .12, .04, '#fff', .05); }
     c.restore();
   }
-  return { load, pics: PIC, props: PROP, tex: TEX, unit, obj, throne, torch, terrain, isTorch, gate, icon, isUnit, flame(ctx, x, y, s, t) { c = ctx; c.save(); c.translate(x, y); c.scale(s, s); flameShape(0, 0, 1, t); c.restore(); } };
+  return { load, pics: PIC, props: PROP, tex: TEX, unit, obj, throne, torch, terrain, isTorch, gate, icon, isUnit, flame(ctx, x, y, s, t) { c = ctx; c.save(); c.translate(x, y); c.scale(s, s); fire(0, 0, 1, t); c.restore(); } };
 })();

@@ -110,5 +110,6 @@ test('設備と地形の絵がすべてそろっている', () => {
   const parts = { spike: ['spike', 'spikehot'], chest: ['chest1', 'chest2', 'chest3', 'chest1e', 'chest2e', 'chest3e'], altar: ['altar', 'altar2'], banner: ['pole', 'cloth'], ritual: ['ritual', 'ritual2'], den: ['den', 'denflag'], cache: ['chest3'] };
   for (const k in D.OBJ) for (const q of parts[k] || [k]) { assert.ok(PROPS[q], k + ' の絵 ' + q); const [src, , , w, h] = PROPS[q]; assert.ok(src.startsWith('UklG') && w > 0 && w < 1.4 && h > 0 && h < 1.5, q); }
   for (const k of ['fire', 'sconce', 'throne', 'core', 'pillar', 'lintel', 'bars', 'bed', 'gold0', 'gold1', 'mana0', 'mana1', 'gem0', 'gem1']) assert.ok(PROPS[k], k);
+  for (const k of [...Object.keys(D.SPELL), ...Object.keys(D.GIFT), 'dig', 'fill', 'look', 'sell', 'slash', 'trip', 'guest']) assert.ok(PROPS['i_' + k], 'アイコン ' + k);
   for (const k of ['floor', 'rock', 'face', 'wall', 'water', 'lava', 'edge', 'carpet']) assert.ok(TILES[k]?.startsWith('UklG'), k);
 });
