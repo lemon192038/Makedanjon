@@ -2,7 +2,7 @@
 魔王となって広大な地下を開拓し、不定期に来る侵入者に対処する2D見下ろし形のリアルタイム迷宮経営ゲーム。ウェーブ制のタワーディフェンスに戻さないこと(利用者の明示の方針)。ビルド不要、`index.html` を開けば動く。
 
 ## 構成
-- `js/data.js` 数値バランス / `js/sim.js` 規則(DOM非依存) / `js/art.js` 描画 / `js/sprites.js` 魔物・魔王・侵入者の絵(生成物。侵入者は `tools/sprites.py` の `people`) / `js/scenery.js` 地形の質感と設備の絵(`tools/scenery.py` の生成物。動く部分は `art.js` の `PAINT`) / `js/sound.js` 効果音 / `js/main.js` 画面・入力・ループ
+- `js/data.js` 数値バランス / `js/sim.js` 規則(DOM非依存) / `js/art.js` 描画 / `js/sprites.js` 魔物・魔王・侵入者の絵(`tools/sprites.py` の生成物) / `js/scenery.js` 地形の質感と設備の絵(`tools/scenery.py` の生成物。動く部分は `art.js` の `PAINT`) / `js/sound.js` 効果音 / `js/main.js` 画面・入力・ループ
 - `file://` でも動くよう、ES modules ではなく通常の script を順に読み込む。
 
 ## 守ること
@@ -14,7 +14,7 @@
 - iPad Safari を基準に、タップ領域44px以上、タッチだけで全操作できること。タッチでの魔王の移動は左下のスティックで行い、床のタップでは動かさない(利用者の指定)。
 - 魔王の通常攻撃は攻撃ボタン(J)を押したときだけ、向いている方向へ出す。自動攻撃・自動照準に戻さない(利用者の指定)。
 - 全員の移動はマス目に縛らない(`sim.js` の `glide`/`walk`)。位置は小数なので、到着判定は `cell(u)` か距離で行う。描画は `main.js` の `lerp` で補間する。
-- 魔物を足すときは `data.js` の `KIN` に能力、`art.js` の `KIN` に同じキーで大きさと予備の見た目、`tools/base` に透過の絵(左向き)を置き `tools/sprites.py` の `REF` に登録して `js/sprites.js` を作り直す(手で編集しない。魔物68体は利用者の参考画像の切り抜き。侵入者は `people` で描く)。特性は `st` の値だけで働く(種名で分岐しない)。
+- 魔物を足すときは `data.js` の `KIN` に能力、`art.js` の `KIN` に同じキーで大きさと予備の見た目、`tools/base` に透過の絵(左向き)を置き `tools/sprites.py` の `REF` に登録して `js/sprites.js` を作り直す(手で編集しない。魔物68体と侵入者14人は利用者の参考画像の切り抜き。インプと闇堕ちだけ `people` で描く)。特性は `st` の値だけで働く(種名で分岐しない)。
 - 掘削は1マスごとに有料(`DATA.DIG`)。建設パネルは×で閉じられる。
 
 ## テスト
