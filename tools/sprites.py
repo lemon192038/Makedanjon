@@ -121,7 +121,7 @@ def king(): # 本来の比率(題字用)と、遠目にも頭と胸が見える�
 # 1マス=1 としたときの大きさ(土台の画素数あたり)
 # 利用者の参考画像から種ごとに切り抜いた絵(tools/base/<系統><段階>.webp)。数字は頭頂から足までの画素
 REF = dict(goblin=[('goblin', 254), ('highgoblin', 345), ('goblinmage', 330), ('goblingeneral', 396), ('goblinking', 428), ('goblinlord', 440)], orc=[('orc', 340), ('highorc', 420), ('orcshaman', 425), ('orcgeneral', 440), ('orcking', 458), ('orclord', 462)],
-           wolf=[('direwolf', 271), ('shadowwolf', 326), ('hellhound', 382), ('frostwolf', 354), ('cerberus', 370), ('fenrir', 372)], dragon=[('babydragon', 230), ('wyvern', 390), ('dragon', 430), ('icedragon', 380), ('blackdragon', 420), ('dragonking', 430)],
+           wolf=[('direwolf', 271), ('shadowwolf', 326), ('hellhound', 382), ('frostwolf', 354), ('cerberus', 370), ('fenrir', 372)], dragon=[('babydragon', 230), ('wyvern', 390), ('dragon', 430), ('icedragon', 380), ('blackdragon', 440), ('dragonking', 430)],
            skeleton=[('skeleton', 357), ('skelarcher', 352), ('skelknight', 398), ('lich', 405), ('deathknight', 415), ('undeadking', 412)], spider=[('spider', 330), ('venomspider', 336), ('ironspider', 400), ('arachne', 425), ('queenspider', 434), ('abyssspider', 385)],
            slime=[('slime', 199), ('poisonslime', 210), ('metalslime', 225), ('magmaslime', 234), ('kingslime', 262), ('emperorslime', 254)], bat=[('bat', 430), ('bigbat', 450), ('eyebat', 440), ('vampire', 430), ('vampirelord', 465), ('trueancestor', 460)],
            warlock=[('warlock', 410), ('pyromancer', 395), ('icewitch', 435), ('necromancer', 405), ('archmage', 420), ('magusking', 465)], minotaur=[('minotaur', 394), ('redminotaur', 433), ('armorminotaur', 435), ('minogeneral', 441), ('minoking', 455), ('gozu', 460)],
